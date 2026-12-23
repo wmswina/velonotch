@@ -1,0 +1,15 @@
+# Rust build output
+/target/
+
+# Local release bundles and binaries
+/dist/
+/velonotch.exe
+/velonotch.zip
+*.pdb
+
+# Editor and operating-system files
+.idea/
+.DS_Store
+Thumbs.db
+desktop.ini
+*.log

@@ -1,0 +1,82 @@
+# VeloNotch — Live-Synced Windows 11 Configuration
+# Exported directly from your interactive preview session.
+
+[general]
+run_at_startup = true
+
+[notch]
+resting_width_px = 224
+resting_height_px = 36
+expanded_width_px = 610
+expanded_height_px = 264
+expand_on_hover = false
+hidden_tabs = []
+backdrop_material = "obsidian_mica" # Windows 11 DWMSBT_MAINWINDOW / Acrylic fallback
+
+[physics]
+# Critically damped spring parameters driving 60/120Hz DirectComposition frames.
+# Render loop sleeps automatically via MsgWaitForMultipleObjects when settled (0.0% idle CPU).
+stiffness = 340.0
+damping = 29.0
+settle_epsilon_px = 0.08
+
+[dock]
+base_icon_size_px = 50
+magnification_scale = 1.48
+auto_hide = true
+show_vitals = true
+hide_windows_taskbar = true
+taskbar_mode = "full_hide" # "full_hide" (zero hover pop-up), "auto_hide", or "normal"
+pinned_apps = ["Launcher", "Files", "Terminal", "Rust Studio", "Edge", "Quick Suite", "Scratchpad", "Backdrop", "Customize"]
+
+[pomodoro]
+work_minutes = 25
+short_break_minutes = 5
+long_break_minutes = 15
+
+[daily]
+city = "Kuala Lumpur"
+country = "Malaysia"
+latitude = 3.1390
+longitude = 101.6869
+adhan_alerts = true
+
+[widgets]
+weather = true
+system_vitals = true
+calendar_agenda = true
+resource_footprint = true
+scratchpad_notes = true
+scratchpad_always_on_top = false
+scratchpad_width = 420
+
+[widgets.positions]
+weather = [35, 65]
+system_vitals = [24, 248]
+calendar_agenda = [1040, 68]
+resource_footprint = [356, 68]
+scratchpad_notes = [1052, 492]
+lyrics = [403, 546]
+
+[lyrics]
+# Dedicated GPU synced lyrics display (DirectComposition + DirectWrite).
+# Right-click the VeloNotch system tray icon to toggle visibility, Stay on Top, click-through lock, or sync ±0.25s.
+enabled = true
+always_on_top = true
+click_through_locked = false
+auto_hide_when_paused = true
+sync_offset_ms = 0
+width_px = 640
+panel_opacity = 0.30
+
+[launcher]
+# Keep the native Windows key untouched so Start Menu & Win+* shortcuts always work normally.
+intercept_win_key = false
+fallback_hotkey = "Alt+Space"
+index_start_menu = true
+
+[weather]
+# Malaysia Official Realtime Weather Open API (MET Malaysia via https://api.data.gov.my/weather/forecast)
+city = "Cyberjaya"
+location_id = ""
+provider = "data.gov.my" # Keyless HTTPS via native WinHTTP
