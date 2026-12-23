@@ -1,18 +1,18 @@
 use crate::taskbar::TaskbarMode;
 use std::ffi::c_void;
 use std::sync::atomic::{AtomicBool, AtomicI32, Ordering};
-use windows::core::{w, HSTRING, PCWSTR};
 use windows::Win32::Foundation::{HINSTANCE, HWND, POINT};
 use windows::Win32::UI::Shell::{
-    ShellExecuteW, Shell_NotifyIconW, NIF_ICON, NIF_INFO, NIF_MESSAGE, NIF_TIP, NIIF_INFO,
-    NIM_ADD, NIM_DELETE, NIM_MODIFY, NOTIFYICONDATAW,
+    NIF_ICON, NIF_INFO, NIF_MESSAGE, NIF_TIP, NIIF_INFO, NIM_ADD, NIM_DELETE, NIM_MODIFY,
+    NOTIFYICONDATAW, Shell_NotifyIconW, ShellExecuteW,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    AppendMenuW, CreatePopupMenu, DestroyMenu, GetCursorPos, LoadIconW, PostQuitMessage,
-    SetForegroundWindow, TrackPopupMenu, IDI_APPLICATION, MF_CHECKED, MF_GRAYED, MF_POPUP,
-    MF_SEPARATOR, MF_STRING, MF_UNCHECKED, SW_SHOWNORMAL, TPM_BOTTOMALIGN, TPM_LEFTALIGN,
-    TPM_RIGHTBUTTON, WM_APP,
+    AppendMenuW, CreatePopupMenu, DestroyMenu, GetCursorPos, IDI_APPLICATION, LoadIconW,
+    MF_CHECKED, MF_GRAYED, MF_POPUP, MF_SEPARATOR, MF_STRING, MF_UNCHECKED, PostQuitMessage,
+    SW_SHOWNORMAL, SetForegroundWindow, TPM_BOTTOMALIGN, TPM_LEFTALIGN, TPM_RIGHTBUTTON,
+    TrackPopupMenu, WM_APP,
 };
+use windows::core::{HSTRING, PCWSTR, w};
 
 #[link(name = "kernel32")]
 unsafe extern "system" {
@@ -340,212 +340,300 @@ fn check_flag(flag: &AtomicBool) -> windows::Win32::UI::WindowsAndMessaging::MEN
 }
 
 /// Displays the native Win32 right-click context menu next to the system tray icon.
-pub unsafe fn show_context_menu(hwnd: HWND) { unsafe {
-    let Ok(menu) = CreatePopupMenu() else {
-        return;
-    };
-
-    let _ = AppendMenuW(menu, MF_STRING, IDM_OPEN_SETTINGS, w!("VeloNotch Settings..."));
-    let _ = AppendMenuW(menu, MF_STRING, IDM_OPEN_ARGUS, w!("Argus System Monitor (Ctrl+Shift+A)"));
-    let _ = AppendMenuW(menu, MF_SEPARATOR, 0, PCWSTR::null());
-
-    if let Ok(widgets_sub) = CreatePopupMenu() {
-        let _ = AppendMenuW(widgets_sub, check_flag(&WIDGET_WEATHER_VIS), IDM_WIDGET_WEATHER, w!("Live Weather"));
-        let _ = AppendMenuW(widgets_sub, check_flag(&WIDGET_VITALS_VIS), IDM_WIDGET_VITALS, w!("Battery & System Vitals"));
-        let _ = AppendMenuW(widgets_sub, check_flag(&WIDGET_CALENDAR_VIS), IDM_WIDGET_CALENDAR, w!("Calendar & Clock"));
-        let _ = AppendMenuW(widgets_sub, check_flag(&WIDGET_FOOTPRINT_VIS), IDM_WIDGET_FOOTPRINT, w!("Resource Footprint"));
-        let _ = AppendMenuW(widgets_sub, check_flag(&WIDGET_NOTES_VIS), IDM_WIDGET_NOTES, w!("Scratchpad Notes (Ctrl+Shift+1)"));
-        let _ = AppendMenuW(widgets_sub, MF_SEPARATOR, 0, PCWSTR::null());
-        let _ = AppendMenuW(widgets_sub, check_flag(&WIDGETS_ON_TOP), IDM_WIDGETS_ON_TOP, w!("Keep Widgets Always on Top"));
-        let _ = AppendMenuW(widgets_sub, check_flag(&NOTES_ON_TOP), IDM_NOTES_ON_TOP, w!("Keep Scratchpad Always on Top"));
-        let _ = AppendMenuW(widgets_sub, MF_STRING, IDM_OPEN_NOTES_FILE, w!("Edit Scratchpad (velonotch-notes.txt)"));
-        let _ = AppendMenuW(menu, MF_POPUP, widgets_sub.0 as usize, w!("Desktop Widgets"));
-    }
-
-    let _ = AppendMenuW(menu, MF_SEPARATOR, 0, PCWSTR::null());
-    let _ = AppendMenuW(menu, check_flag(&LYRICS_VISIBLE), IDM_TOGGLE_LYRICS, w!("Show Synced Lyrics"));
-    let _ = AppendMenuW(menu, check_flag(&LYRICS_ON_TOP), IDM_TOGGLE_LYRICS_ON_TOP, w!("Keep Lyrics Always on Top"));
-    let _ = AppendMenuW(menu, check_flag(&LYRICS_LOCKED), IDM_TOGGLE_LYRICS_LOCK, w!("Lock Lyrics Position (Click-Through)"));
-    let _ = AppendMenuW(menu, MF_STRING, IDM_LYRICS_OFFSET_MINUS, w!("Lyrics Sync -0.25s (Earlier)"));
-    let _ = AppendMenuW(menu, MF_STRING, IDM_LYRICS_OFFSET_PLUS, w!("Lyrics Sync +0.25s (Later)"));
-    let _ = AppendMenuW(menu, MF_SEPARATOR, 0, PCWSTR::null());
-    let _ = AppendMenuW(
-        menu,
-        check_flag(&DOCK_AUTO_HIDE),
-        IDM_DOCK_AUTO_HIDE,
-        w!("Auto-Hide Smart Dock"),
-    );
-    if let Ok(tb_sub) = CreatePopupMenu() {
-        let cur_tb = TASKBAR_MODE_ID.load(Ordering::SeqCst);
-        let tb_flag = |id: i32| {
-            if cur_tb == id { MF_STRING | MF_CHECKED } else { MF_STRING | MF_UNCHECKED }
+pub unsafe fn show_context_menu(hwnd: HWND) {
+    unsafe {
+        let Ok(menu) = CreatePopupMenu() else {
+            return;
         };
-        let _ = AppendMenuW(
-            tb_sub,
-            tb_flag(TaskbarMode::FullHide.id()),
-            IDM_TASKBAR_FULL_HIDE,
-            w!("Full Hide (No Hover Pop-Up · Notch Control restores)"),
-        );
-        let _ = AppendMenuW(
-            tb_sub,
-            tb_flag(TaskbarMode::AutoHide.id()),
-            IDM_TASKBAR_AUTO_HIDE,
-            w!("Auto-Hide (Show on Bottom Edge)"),
-        );
-        let _ = AppendMenuW(
-            tb_sub,
-            tb_flag(TaskbarMode::Normal.id()),
-            IDM_TASKBAR_NORMAL,
-            w!("Normal (Always Visible)"),
-        );
-        let _ = AppendMenuW(menu, MF_POPUP, tb_sub.0 as usize, w!("Windows Taskbar"));
-    }
-    let _ = AppendMenuW(
-        menu,
-        check_flag(&RUN_AT_STARTUP),
-        IDM_RUN_AT_STARTUP,
-        w!("Run at Windows Startup"),
-    );
-    if RUNNING_AS_ADMIN.load(Ordering::SeqCst) {
+
         let _ = AppendMenuW(
             menu,
-            MF_STRING | MF_CHECKED | MF_GRAYED,
-            IDM_RUN_AS_ADMIN,
-            w!("Running as Administrator (Active)"),
+            MF_STRING,
+            IDM_OPEN_SETTINGS,
+            w!("VeloNotch Settings..."),
         );
-    } else {
         let _ = AppendMenuW(
             menu,
-            MF_STRING | MF_UNCHECKED,
-            IDM_RUN_AS_ADMIN,
-            w!("Run as Administrator (Fix Task Manager)"),
+            MF_STRING,
+            IDM_OPEN_ARGUS,
+            w!("Argus System Monitor (Ctrl+Shift+A)"),
         );
-    }
-    let _ = AppendMenuW(menu, MF_STRING, IDM_OPEN_CONFIG, w!("Edit velonotch.toml"));
-    let _ = AppendMenuW(menu, MF_SEPARATOR, 0, PCWSTR::null());
-    let _ = AppendMenuW(menu, MF_STRING, IDM_EXIT, w!("Exit VeloNotch"));
+        let _ = AppendMenuW(menu, MF_SEPARATOR, 0, PCWSTR::null());
 
-    let mut pt = POINT::default();
-    let _ = GetCursorPos(&mut pt);
-    // Required by Win32 so clicking outside dismisses the tray menu properly
-    let _ = SetForegroundWindow(hwnd);
-    let _ = TrackPopupMenu(
-        menu,
-        TPM_RIGHTBUTTON | TPM_LEFTALIGN | TPM_BOTTOMALIGN,
-        pt.x,
-        pt.y,
-        Some(0),
-        hwnd,
-        None,
-    );
-    let _ = DestroyMenu(menu);
-}}
-
-pub unsafe fn handle_command(cmd_id: usize) -> bool { unsafe {
-    match cmd_id {
-        IDM_WIDGET_WEATHER => {
-            TOGGLE_WIDGET_WEATHER_REQ.store(true, Ordering::SeqCst);
-            true
-        }
-        IDM_WIDGET_VITALS => {
-            TOGGLE_WIDGET_VITALS_REQ.store(true, Ordering::SeqCst);
-            true
-        }
-        IDM_WIDGET_CALENDAR => {
-            TOGGLE_WIDGET_CALENDAR_REQ.store(true, Ordering::SeqCst);
-            true
-        }
-        IDM_WIDGET_FOOTPRINT => {
-            TOGGLE_WIDGET_FOOTPRINT_REQ.store(true, Ordering::SeqCst);
-            true
-        }
-        IDM_WIDGET_NOTES => {
-            TOGGLE_WIDGET_NOTES_REQ.store(true, Ordering::SeqCst);
-            true
-        }
-        IDM_WIDGETS_ON_TOP => {
-            TOGGLE_WIDGETS_ON_TOP_REQ.store(true, Ordering::SeqCst);
-            true
-        }
-        IDM_NOTES_ON_TOP => {
-            TOGGLE_NOTES_ON_TOP_REQ.store(true, Ordering::SeqCst);
-            true
-        }
-        IDM_OPEN_NOTES_FILE => {
-            crate::widget_windows::open_notes_file();
-            true
-        }
-        IDM_TOGGLE_LYRICS => {
-            TOGGLE_LYRICS_REQ.store(true, Ordering::SeqCst);
-            true
-        }
-        IDM_TOGGLE_LYRICS_ON_TOP => {
-            TOGGLE_LYRICS_ON_TOP_REQ.store(true, Ordering::SeqCst);
-            true
-        }
-        IDM_TOGGLE_LYRICS_LOCK => {
-            TOGGLE_LYRICS_LOCK_REQ.store(true, Ordering::SeqCst);
-            true
-        }
-        IDM_LYRICS_OFFSET_MINUS => {
-            LYRICS_OFFSET_DELTA_MS.fetch_add(-250, Ordering::SeqCst);
-            true
-        }
-        IDM_LYRICS_OFFSET_PLUS => {
-            LYRICS_OFFSET_DELTA_MS.fetch_add(250, Ordering::SeqCst);
-            true
-        }
-        IDM_TASKBAR_FULL_HIDE => {
-            TASKBAR_MODE_REQ.store(TaskbarMode::FullHide.id(), Ordering::SeqCst);
-            true
-        }
-        IDM_TASKBAR_AUTO_HIDE => {
-            TASKBAR_MODE_REQ.store(TaskbarMode::AutoHide.id(), Ordering::SeqCst);
-            true
-        }
-        IDM_TASKBAR_NORMAL => {
-            TASKBAR_MODE_REQ.store(TaskbarMode::Normal.id(), Ordering::SeqCst);
-            true
-        }
-        IDM_DOCK_AUTO_HIDE => {
-            TOGGLE_DOCK_AUTO_HIDE_REQ.store(true, Ordering::SeqCst);
-            true
-        }
-        IDM_OPEN_SETTINGS => {
-            OPEN_SETTINGS_REQ.store(true, Ordering::SeqCst);
-            true
-        }
-        IDM_OPEN_ARGUS => {
-            crate::argus_window::ArgusWindow::request_toggle();
-            true
-        }
-        IDM_RUN_AT_STARTUP => {
-            TOGGLE_RUN_AT_STARTUP_REQ.store(true, Ordering::SeqCst);
-            true
-        }
-        IDM_RUN_AS_ADMIN => {
-            if !RUNNING_AS_ADMIN.load(Ordering::SeqCst) {
-                RUN_AS_ADMIN_REQ.store(true, Ordering::SeqCst);
-            }
-            true
-        }
-        IDM_OPEN_CONFIG => {
-            let path = crate::config::VeloConfig::ensure_config_file();
-            let path_h = HSTRING::from(path.as_os_str());
-            let _ = ShellExecuteW(
-                Some(HWND::default()),
-                w!("open"),
-                PCWSTR(path_h.as_ptr()),
-                PCWSTR::null(),
-                PCWSTR::null(),
-                SW_SHOWNORMAL,
+        if let Ok(widgets_sub) = CreatePopupMenu() {
+            let _ = AppendMenuW(
+                widgets_sub,
+                check_flag(&WIDGET_WEATHER_VIS),
+                IDM_WIDGET_WEATHER,
+                w!("Live Weather"),
             );
-            true
+            let _ = AppendMenuW(
+                widgets_sub,
+                check_flag(&WIDGET_VITALS_VIS),
+                IDM_WIDGET_VITALS,
+                w!("Battery & System Vitals"),
+            );
+            let _ = AppendMenuW(
+                widgets_sub,
+                check_flag(&WIDGET_CALENDAR_VIS),
+                IDM_WIDGET_CALENDAR,
+                w!("Calendar & Clock"),
+            );
+            let _ = AppendMenuW(
+                widgets_sub,
+                check_flag(&WIDGET_FOOTPRINT_VIS),
+                IDM_WIDGET_FOOTPRINT,
+                w!("Resource Footprint"),
+            );
+            let _ = AppendMenuW(
+                widgets_sub,
+                check_flag(&WIDGET_NOTES_VIS),
+                IDM_WIDGET_NOTES,
+                w!("Scratchpad Notes (Ctrl+Shift+1)"),
+            );
+            let _ = AppendMenuW(widgets_sub, MF_SEPARATOR, 0, PCWSTR::null());
+            let _ = AppendMenuW(
+                widgets_sub,
+                check_flag(&WIDGETS_ON_TOP),
+                IDM_WIDGETS_ON_TOP,
+                w!("Keep Widgets Always on Top"),
+            );
+            let _ = AppendMenuW(
+                widgets_sub,
+                check_flag(&NOTES_ON_TOP),
+                IDM_NOTES_ON_TOP,
+                w!("Keep Scratchpad Always on Top"),
+            );
+            let _ = AppendMenuW(
+                widgets_sub,
+                MF_STRING,
+                IDM_OPEN_NOTES_FILE,
+                w!("Edit Scratchpad (velonotch-notes.txt)"),
+            );
+            let _ = AppendMenuW(
+                menu,
+                MF_POPUP,
+                widgets_sub.0 as usize,
+                w!("Desktop Widgets"),
+            );
         }
-        IDM_EXIT => {
-            PostQuitMessage(0);
-            true
+
+        let _ = AppendMenuW(menu, MF_SEPARATOR, 0, PCWSTR::null());
+        let _ = AppendMenuW(
+            menu,
+            check_flag(&LYRICS_VISIBLE),
+            IDM_TOGGLE_LYRICS,
+            w!("Show Synced Lyrics"),
+        );
+        let _ = AppendMenuW(
+            menu,
+            check_flag(&LYRICS_ON_TOP),
+            IDM_TOGGLE_LYRICS_ON_TOP,
+            w!("Keep Lyrics Always on Top"),
+        );
+        let _ = AppendMenuW(
+            menu,
+            check_flag(&LYRICS_LOCKED),
+            IDM_TOGGLE_LYRICS_LOCK,
+            w!("Lock Lyrics Position (Click-Through)"),
+        );
+        let _ = AppendMenuW(
+            menu,
+            MF_STRING,
+            IDM_LYRICS_OFFSET_MINUS,
+            w!("Lyrics Sync -0.25s (Earlier)"),
+        );
+        let _ = AppendMenuW(
+            menu,
+            MF_STRING,
+            IDM_LYRICS_OFFSET_PLUS,
+            w!("Lyrics Sync +0.25s (Later)"),
+        );
+        let _ = AppendMenuW(menu, MF_SEPARATOR, 0, PCWSTR::null());
+        let _ = AppendMenuW(
+            menu,
+            check_flag(&DOCK_AUTO_HIDE),
+            IDM_DOCK_AUTO_HIDE,
+            w!("Auto-Hide Smart Dock"),
+        );
+        if let Ok(tb_sub) = CreatePopupMenu() {
+            let cur_tb = TASKBAR_MODE_ID.load(Ordering::SeqCst);
+            let tb_flag = |id: i32| {
+                if cur_tb == id {
+                    MF_STRING | MF_CHECKED
+                } else {
+                    MF_STRING | MF_UNCHECKED
+                }
+            };
+            let _ = AppendMenuW(
+                tb_sub,
+                tb_flag(TaskbarMode::FullHide.id()),
+                IDM_TASKBAR_FULL_HIDE,
+                w!("Full Hide (No Hover Pop-Up · Notch Control restores)"),
+            );
+            let _ = AppendMenuW(
+                tb_sub,
+                tb_flag(TaskbarMode::AutoHide.id()),
+                IDM_TASKBAR_AUTO_HIDE,
+                w!("Auto-Hide (Show on Bottom Edge)"),
+            );
+            let _ = AppendMenuW(
+                tb_sub,
+                tb_flag(TaskbarMode::Normal.id()),
+                IDM_TASKBAR_NORMAL,
+                w!("Normal (Always Visible)"),
+            );
+            let _ = AppendMenuW(menu, MF_POPUP, tb_sub.0 as usize, w!("Windows Taskbar"));
         }
-        _ => false,
+        let _ = AppendMenuW(
+            menu,
+            check_flag(&RUN_AT_STARTUP),
+            IDM_RUN_AT_STARTUP,
+            w!("Run at Windows Startup"),
+        );
+        if RUNNING_AS_ADMIN.load(Ordering::SeqCst) {
+            let _ = AppendMenuW(
+                menu,
+                MF_STRING | MF_CHECKED | MF_GRAYED,
+                IDM_RUN_AS_ADMIN,
+                w!("Running as Administrator (Active)"),
+            );
+        } else {
+            let _ = AppendMenuW(
+                menu,
+                MF_STRING | MF_UNCHECKED,
+                IDM_RUN_AS_ADMIN,
+                w!("Run as Administrator (Fix Task Manager)"),
+            );
+        }
+        let _ = AppendMenuW(menu, MF_STRING, IDM_OPEN_CONFIG, w!("Edit velonotch.toml"));
+        let _ = AppendMenuW(menu, MF_SEPARATOR, 0, PCWSTR::null());
+        let _ = AppendMenuW(menu, MF_STRING, IDM_EXIT, w!("Exit VeloNotch"));
+
+        let mut pt = POINT::default();
+        let _ = GetCursorPos(&mut pt);
+        // Required by Win32 so clicking outside dismisses the tray menu properly
+        let _ = SetForegroundWindow(hwnd);
+        let _ = TrackPopupMenu(
+            menu,
+            TPM_RIGHTBUTTON | TPM_LEFTALIGN | TPM_BOTTOMALIGN,
+            pt.x,
+            pt.y,
+            Some(0),
+            hwnd,
+            None,
+        );
+        let _ = DestroyMenu(menu);
     }
-}}
+}
+
+pub unsafe fn handle_command(cmd_id: usize) -> bool {
+    unsafe {
+        match cmd_id {
+            IDM_WIDGET_WEATHER => {
+                TOGGLE_WIDGET_WEATHER_REQ.store(true, Ordering::SeqCst);
+                true
+            }
+            IDM_WIDGET_VITALS => {
+                TOGGLE_WIDGET_VITALS_REQ.store(true, Ordering::SeqCst);
+                true
+            }
+            IDM_WIDGET_CALENDAR => {
+                TOGGLE_WIDGET_CALENDAR_REQ.store(true, Ordering::SeqCst);
+                true
+            }
+            IDM_WIDGET_FOOTPRINT => {
+                TOGGLE_WIDGET_FOOTPRINT_REQ.store(true, Ordering::SeqCst);
+                true
+            }
+            IDM_WIDGET_NOTES => {
+                TOGGLE_WIDGET_NOTES_REQ.store(true, Ordering::SeqCst);
+                true
+            }
+            IDM_WIDGETS_ON_TOP => {
+                TOGGLE_WIDGETS_ON_TOP_REQ.store(true, Ordering::SeqCst);
+                true
+            }
+            IDM_NOTES_ON_TOP => {
+                TOGGLE_NOTES_ON_TOP_REQ.store(true, Ordering::SeqCst);
+                true
+            }
+            IDM_OPEN_NOTES_FILE => {
+                crate::widget_windows::open_notes_file();
+                true
+            }
+            IDM_TOGGLE_LYRICS => {
+                TOGGLE_LYRICS_REQ.store(true, Ordering::SeqCst);
+                true
+            }
+            IDM_TOGGLE_LYRICS_ON_TOP => {
+                TOGGLE_LYRICS_ON_TOP_REQ.store(true, Ordering::SeqCst);
+                true
+            }
+            IDM_TOGGLE_LYRICS_LOCK => {
+                TOGGLE_LYRICS_LOCK_REQ.store(true, Ordering::SeqCst);
+                true
+            }
+            IDM_LYRICS_OFFSET_MINUS => {
+                LYRICS_OFFSET_DELTA_MS.fetch_add(-250, Ordering::SeqCst);
+                true
+            }
+            IDM_LYRICS_OFFSET_PLUS => {
+                LYRICS_OFFSET_DELTA_MS.fetch_add(250, Ordering::SeqCst);
+                true
+            }
+            IDM_TASKBAR_FULL_HIDE => {
+                TASKBAR_MODE_REQ.store(TaskbarMode::FullHide.id(), Ordering::SeqCst);
+                true
+            }
+            IDM_TASKBAR_AUTO_HIDE => {
+                TASKBAR_MODE_REQ.store(TaskbarMode::AutoHide.id(), Ordering::SeqCst);
+                true
+            }
+            IDM_TASKBAR_NORMAL => {
+                TASKBAR_MODE_REQ.store(TaskbarMode::Normal.id(), Ordering::SeqCst);
+                true
+            }
+            IDM_DOCK_AUTO_HIDE => {
+                TOGGLE_DOCK_AUTO_HIDE_REQ.store(true, Ordering::SeqCst);
+                true
+            }
+            IDM_OPEN_SETTINGS => {
+                OPEN_SETTINGS_REQ.store(true, Ordering::SeqCst);
+                true
+            }
+            IDM_OPEN_ARGUS => {
+                crate::argus_window::ArgusWindow::request_toggle();
+                true
+            }
+            IDM_RUN_AT_STARTUP => {
+                TOGGLE_RUN_AT_STARTUP_REQ.store(true, Ordering::SeqCst);
+                true
+            }
+            IDM_RUN_AS_ADMIN => {
+                if !RUNNING_AS_ADMIN.load(Ordering::SeqCst) {
+                    RUN_AS_ADMIN_REQ.store(true, Ordering::SeqCst);
+                }
+                true
+            }
+            IDM_OPEN_CONFIG => {
+                let path = crate::config::VeloConfig::ensure_config_file();
+                let path_h = HSTRING::from(path.as_os_str());
+                let _ = ShellExecuteW(
+                    Some(HWND::default()),
+                    w!("open"),
+                    PCWSTR(path_h.as_ptr()),
+                    PCWSTR::null(),
+                    PCWSTR::null(),
+                    SW_SHOWNORMAL,
+                );
+                true
+            }
+            IDM_EXIT => {
+                PostQuitMessage(0);
+                true
+            }
+            _ => false,
+        }
+    }
+}

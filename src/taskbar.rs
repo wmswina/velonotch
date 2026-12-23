@@ -1,18 +1,18 @@
 use std::time::{Duration, Instant};
-use windows::core::{w, PWSTR, PCWSTR};
 use windows::Win32::Foundation::{CloseHandle, HWND, LPARAM};
 use windows::Win32::System::Threading::{
-    GetCurrentProcessId, OpenProcess, QueryFullProcessImageNameW, PROCESS_NAME_WIN32,
-    PROCESS_QUERY_LIMITED_INFORMATION,
+    GetCurrentProcessId, OpenProcess, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION,
+    QueryFullProcessImageNameW,
 };
 use windows::Win32::UI::Shell::{
-    SHAppBarMessage, ABM_GETSTATE, ABM_SETSTATE, ABS_AUTOHIDE, APPBARDATA,
+    ABM_GETSTATE, ABM_SETSTATE, ABS_AUTOHIDE, APPBARDATA, SHAppBarMessage,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    FindWindowExW, GetForegroundWindow, GetWindowThreadProcessId, IsWindowVisible, SetWindowPos,
-    ShowWindow, SWP_HIDEWINDOW, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SW_HIDE,
-    SW_SHOW,
+    FindWindowExW, GetForegroundWindow, GetWindowThreadProcessId, IsWindowVisible, SW_HIDE,
+    SW_SHOW, SWP_HIDEWINDOW, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SetWindowPos,
+    ShowWindow,
 };
+use windows::core::{PCWSTR, PWSTR, w};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TaskbarMode {
@@ -144,7 +144,8 @@ impl TaskbarManager {
         self.last_enforce = Instant::now();
 
         let elapsed = self.mode_set_at.elapsed();
-        let due_startup_reapply = (self.reapply_stage == 2 && elapsed >= Duration::from_millis(350))
+        let due_startup_reapply = (self.reapply_stage == 2
+            && elapsed >= Duration::from_millis(350))
             || (self.reapply_stage == 1 && elapsed >= Duration::from_millis(1200));
         if due_startup_reapply {
             if is_start_or_search_foreground() {
@@ -187,9 +188,12 @@ pub fn find_real_explorer_tray_hwnd() -> Option<HWND> {
         let self_pid = GetCurrentProcessId();
         let mut prev = HWND::default();
         let mut fallback: Option<HWND> = None;
-        while let Ok(cand) =
-            FindWindowExW(Some(HWND::default()), Some(prev), w!("Shell_TrayWnd"), PCWSTR::null())
-        {
+        while let Ok(cand) = FindWindowExW(
+            Some(HWND::default()),
+            Some(prev),
+            w!("Shell_TrayWnd"),
+            PCWSTR::null(),
+        ) {
             if cand.0.is_null() {
                 break;
             }
@@ -219,9 +223,12 @@ fn any_taskbar_window_visible() -> bool {
             }
         }
         let mut prev = HWND::default();
-        while let Ok(sec) =
-            FindWindowExW(Some(HWND::default()), Some(prev), w!("Shell_SecondaryTrayWnd"), PCWSTR::null())
-        {
+        while let Ok(sec) = FindWindowExW(
+            Some(HWND::default()),
+            Some(prev),
+            w!("Shell_SecondaryTrayWnd"),
+            PCWSTR::null(),
+        ) {
             if sec.0.is_null() {
                 break;
             }
@@ -301,9 +308,12 @@ fn set_taskbar_windows_visible(visible: bool) {
             apply(primary);
         }
         let mut prev = HWND::default();
-        while let Ok(sec) =
-            FindWindowExW(Some(HWND::default()), Some(prev), w!("Shell_SecondaryTrayWnd"), PCWSTR::null())
-        {
+        while let Ok(sec) = FindWindowExW(
+            Some(HWND::default()),
+            Some(prev),
+            w!("Shell_SecondaryTrayWnd"),
+            PCWSTR::null(),
+        ) {
             if sec.0.is_null() {
                 break;
             }

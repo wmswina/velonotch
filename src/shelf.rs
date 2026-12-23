@@ -1,19 +1,24 @@
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock};
-use windows::core::{w, HSTRING, PCWSTR};
 use windows::Win32::Foundation::{HANDLE, HGLOBAL, HWND};
 use windows::Win32::System::DataExchange::{
     CloseClipboard, EmptyClipboard, GetClipboardData, OpenClipboard, SetClipboardData,
 };
-use windows::Win32::System::Memory::{GlobalAlloc, GlobalLock, GlobalUnlock, GMEM_MOVEABLE};
+use windows::Win32::System::Memory::{GMEM_MOVEABLE, GlobalAlloc, GlobalLock, GlobalUnlock};
 use windows::Win32::UI::Shell::ShellExecuteW;
 use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
+use windows::core::{HSTRING, PCWSTR, w};
 
 const CF_UNICODETEXT: u32 = 13;
 
 #[link(name = "shell32")]
 unsafe extern "system" {
-    fn DragQueryFileW(hdrop: *mut core::ffi::c_void, i_file: u32, lpsz_file: *mut u16, cch: u32) -> u32;
+    fn DragQueryFileW(
+        hdrop: *mut core::ffi::c_void,
+        i_file: u32,
+        lpsz_file: *mut u16,
+        cch: u32,
+    ) -> u32;
     fn DragFinish(hdrop: *mut core::ffi::c_void);
 }
 

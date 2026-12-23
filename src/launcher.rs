@@ -2,32 +2,32 @@ use crate::gpu::GpuContext;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock};
-use windows::core::{w, HSTRING, PCWSTR};
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
-use windows::Win32::Graphics::Direct2D::Common::{D2D1_COLOR_F, D2D_RECT_F};
+use windows::Win32::Graphics::Direct2D::Common::{D2D_RECT_F, D2D1_COLOR_F};
 use windows::Win32::Graphics::Direct2D::{
-    ID2D1DeviceContext, ID2D1SolidColorBrush, D2D1_DRAW_TEXT_OPTIONS_CLIP, D2D1_ROUNDED_RECT,
+    D2D1_DRAW_TEXT_OPTIONS_CLIP, D2D1_ROUNDED_RECT, ID2D1DeviceContext, ID2D1SolidColorBrush,
 };
 use windows::Win32::Graphics::DirectComposition::{IDCompositionTarget, IDCompositionVisual};
 use windows::Win32::Graphics::DirectWrite::{
-    IDWriteTextFormat, DWRITE_FONT_STRETCH_NORMAL, DWRITE_FONT_STYLE_NORMAL,
-    DWRITE_FONT_WEIGHT_BOLD, DWRITE_FONT_WEIGHT_NORMAL, DWRITE_FONT_WEIGHT_SEMI_BOLD,
-    DWRITE_MEASURING_MODE_NATURAL, DWRITE_PARAGRAPH_ALIGNMENT_CENTER,
-    DWRITE_TEXT_ALIGNMENT_LEADING, DWRITE_TEXT_ALIGNMENT_TRAILING, DWRITE_WORD_WRAPPING_NO_WRAP,
+    DWRITE_FONT_STRETCH_NORMAL, DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_WEIGHT_BOLD,
+    DWRITE_FONT_WEIGHT_NORMAL, DWRITE_FONT_WEIGHT_SEMI_BOLD, DWRITE_MEASURING_MODE_NATURAL,
+    DWRITE_PARAGRAPH_ALIGNMENT_CENTER, DWRITE_TEXT_ALIGNMENT_LEADING,
+    DWRITE_TEXT_ALIGNMENT_TRAILING, DWRITE_WORD_WRAPPING_NO_WRAP, IDWriteTextFormat,
 };
-use windows::Win32::Graphics::Dxgi::{IDXGISwapChain1, DXGI_PRESENT};
+use windows::Win32::Graphics::Dxgi::{DXGI_PRESENT, IDXGISwapChain1};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::Input::KeyboardAndMouse::{
-    RegisterHotKey, SetFocus, HOT_KEY_MODIFIERS, MOD_ALT, MOD_CONTROL, MOD_SHIFT, VK_BACK,
-    VK_DOWN, VK_ESCAPE, VK_RETURN, VK_SPACE, VK_UP,
+    HOT_KEY_MODIFIERS, MOD_ALT, MOD_CONTROL, MOD_SHIFT, RegisterHotKey, SetFocus, VK_BACK, VK_DOWN,
+    VK_ESCAPE, VK_RETURN, VK_SPACE, VK_UP,
 };
 use windows::Win32::UI::Shell::ShellExecuteW;
 use windows::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, DefWindowProcW, GetSystemMetrics, RegisterClassExW, SetForegroundWindow,
-    SetWindowPos, ShowWindow, HMENU, HWND_TOPMOST, SM_CXSCREEN, SM_CYSCREEN, SWP_NOSIZE, SW_HIDE,
-    SW_SHOW, SW_SHOWNORMAL, WM_ACTIVATE, WM_CHAR, WM_KEYDOWN, WM_LBUTTONDOWN, WNDCLASSEXW,
+    CreateWindowExW, DefWindowProcW, GetSystemMetrics, HMENU, HWND_TOPMOST, RegisterClassExW,
+    SM_CXSCREEN, SM_CYSCREEN, SW_HIDE, SW_SHOW, SW_SHOWNORMAL, SWP_NOSIZE, SetForegroundWindow,
+    SetWindowPos, ShowWindow, WM_ACTIVATE, WM_CHAR, WM_KEYDOWN, WM_LBUTTONDOWN, WNDCLASSEXW,
     WS_EX_NOREDIRECTIONBITMAP, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
 };
+use windows::core::{HSTRING, PCWSTR, w};
 
 pub const HOTKEY_SPOTLIGHT_ID: i32 = 0x564E;
 pub const HOTKEY_SCRATCHPAD_ID: i32 = 0x564F;
@@ -69,20 +69,22 @@ pub fn request_toggle() {
 
 /// Registers Alt+Space as a global hotkey without installing a low-level keyboard hook,
 /// so the native Windows key and all Win+* shortcuts always work untouched.
-pub unsafe fn register_launcher_hotkeys(hwnd: HWND) { unsafe {
-    let _ = RegisterHotKey(
-        Some(hwnd),
-        HOTKEY_SPOTLIGHT_ID,
-        HOT_KEY_MODIFIERS(MOD_ALT.0),
-        VK_SPACE.0 as u32,
-    );
-    let _ = RegisterHotKey(
-        Some(hwnd),
-        HOTKEY_SCRATCHPAD_ID,
-        HOT_KEY_MODIFIERS(MOD_CONTROL.0 | MOD_SHIFT.0),
-        b'1' as u32,
-    );
-}}
+pub unsafe fn register_launcher_hotkeys(hwnd: HWND) {
+    unsafe {
+        let _ = RegisterHotKey(
+            Some(hwnd),
+            HOTKEY_SPOTLIGHT_ID,
+            HOT_KEY_MODIFIERS(MOD_ALT.0),
+            VK_SPACE.0 as u32,
+        );
+        let _ = RegisterHotKey(
+            Some(hwnd),
+            HOTKEY_SCRATCHPAD_ID,
+            HOT_KEY_MODIFIERS(MOD_CONTROL.0 | MOD_SHIFT.0),
+            b'1' as u32,
+        );
+    }
+}
 
 /// Indexes installed Windows 11 Start Menu shortcuts (.lnk) once on startup (~150 KB RAM).
 pub fn index_start_menu_apps() -> Vec<InstalledApp> {
@@ -228,35 +230,75 @@ impl LauncherWindow {
                 gpu.create_composition_surface(hwnd, LAUNCHER_W as u32, LAUNCHER_H as u32)?;
 
             let bg_brush = d2d_ctx.CreateSolidColorBrush(
-                &D2D1_COLOR_F { r: 0.055, g: 0.067, b: 0.098, a: 0.96 },
+                &D2D1_COLOR_F {
+                    r: 0.055,
+                    g: 0.067,
+                    b: 0.098,
+                    a: 0.96,
+                },
                 None,
             )?;
             let rim_brush = d2d_ctx.CreateSolidColorBrush(
-                &D2D1_COLOR_F { r: 1.0, g: 1.0, b: 1.0, a: 0.16 },
+                &D2D1_COLOR_F {
+                    r: 1.0,
+                    g: 1.0,
+                    b: 1.0,
+                    a: 0.16,
+                },
                 None,
             )?;
             let input_bg = d2d_ctx.CreateSolidColorBrush(
-                &D2D1_COLOR_F { r: 1.0, g: 1.0, b: 1.0, a: 0.06 },
+                &D2D1_COLOR_F {
+                    r: 1.0,
+                    g: 1.0,
+                    b: 1.0,
+                    a: 0.06,
+                },
                 None,
             )?;
             let row_active_bg = d2d_ctx.CreateSolidColorBrush(
-                &D2D1_COLOR_F { r: 0.376, g: 0.804, b: 1.0, a: 0.20 },
+                &D2D1_COLOR_F {
+                    r: 0.376,
+                    g: 0.804,
+                    b: 1.0,
+                    a: 0.20,
+                },
                 None,
             )?;
             let row_active_rim = d2d_ctx.CreateSolidColorBrush(
-                &D2D1_COLOR_F { r: 0.376, g: 0.804, b: 1.0, a: 0.48 },
+                &D2D1_COLOR_F {
+                    r: 0.376,
+                    g: 0.804,
+                    b: 1.0,
+                    a: 0.48,
+                },
                 None,
             )?;
             let text_primary = d2d_ctx.CreateSolidColorBrush(
-                &D2D1_COLOR_F { r: 0.97, g: 0.98, b: 1.0, a: 1.0 },
+                &D2D1_COLOR_F {
+                    r: 0.97,
+                    g: 0.98,
+                    b: 1.0,
+                    a: 1.0,
+                },
                 None,
             )?;
             let text_muted = d2d_ctx.CreateSolidColorBrush(
-                &D2D1_COLOR_F { r: 0.58, g: 0.65, b: 0.74, a: 1.0 },
+                &D2D1_COLOR_F {
+                    r: 0.58,
+                    g: 0.65,
+                    b: 0.74,
+                    a: 1.0,
+                },
                 None,
             )?;
             let accent_brush = d2d_ctx.CreateSolidColorBrush(
-                &D2D1_COLOR_F { r: 0.376, g: 0.804, b: 1.0, a: 1.0 },
+                &D2D1_COLOR_F {
+                    r: 0.376,
+                    g: 0.804,
+                    b: 1.0,
+                    a: 1.0,
+                },
                 None,
             )?;
 
@@ -276,10 +318,26 @@ impl LauncherWindow {
                 Ok(fmt)
             };
 
-            let fmt_query = make_fmt(DWRITE_FONT_WEIGHT_SEMI_BOLD, 18.0, DWRITE_TEXT_ALIGNMENT_LEADING)?;
-            let fmt_row = make_fmt(DWRITE_FONT_WEIGHT_SEMI_BOLD, 13.5, DWRITE_TEXT_ALIGNMENT_LEADING)?;
-            let fmt_sub = make_fmt(DWRITE_FONT_WEIGHT_NORMAL, 11.0, DWRITE_TEXT_ALIGNMENT_LEADING)?;
-            let fmt_badge = make_fmt(DWRITE_FONT_WEIGHT_BOLD, 11.0, DWRITE_TEXT_ALIGNMENT_TRAILING)?;
+            let fmt_query = make_fmt(
+                DWRITE_FONT_WEIGHT_SEMI_BOLD,
+                18.0,
+                DWRITE_TEXT_ALIGNMENT_LEADING,
+            )?;
+            let fmt_row = make_fmt(
+                DWRITE_FONT_WEIGHT_SEMI_BOLD,
+                13.5,
+                DWRITE_TEXT_ALIGNMENT_LEADING,
+            )?;
+            let fmt_sub = make_fmt(
+                DWRITE_FONT_WEIGHT_NORMAL,
+                11.0,
+                DWRITE_TEXT_ALIGNMENT_LEADING,
+            )?;
+            let fmt_badge = make_fmt(
+                DWRITE_FONT_WEIGHT_BOLD,
+                11.0,
+                DWRITE_TEXT_ALIGNMENT_TRAILING,
+            )?;
 
             Ok(Self {
                 hwnd,
@@ -432,25 +490,42 @@ impl LauncherWindow {
 
         unsafe {
             self.d2d_ctx.BeginDraw();
-            self.d2d_ctx.Clear(Some(&D2D1_COLOR_F { r: 0.0, g: 0.0, b: 0.0, a: 0.0 }));
+            self.d2d_ctx.Clear(Some(&D2D1_COLOR_F {
+                r: 0.0,
+                g: 0.0,
+                b: 0.0,
+                a: 0.0,
+            }));
 
             // Main Spotlight shell
             let shell = D2D1_ROUNDED_RECT {
-                rect: D2D_RECT_F { left: 2.0, top: 2.0, right: w - 2.0, bottom: h - 2.0 },
+                rect: D2D_RECT_F {
+                    left: 2.0,
+                    top: 2.0,
+                    right: w - 2.0,
+                    bottom: h - 2.0,
+                },
                 radiusX: 20.0,
                 radiusY: 20.0,
             };
             self.d2d_ctx.FillRoundedRectangle(&shell, &self.bg_brush);
-            self.d2d_ctx.DrawRoundedRectangle(&shell, &self.rim_brush, 1.0, None);
+            self.d2d_ctx
+                .DrawRoundedRectangle(&shell, &self.rim_brush, 1.0, None);
 
             // Search input box
             let input_rr = D2D1_ROUNDED_RECT {
-                rect: D2D_RECT_F { left: 16.0, top: 16.0, right: w - 16.0, bottom: 64.0 },
+                rect: D2D_RECT_F {
+                    left: 16.0,
+                    top: 16.0,
+                    right: w - 16.0,
+                    bottom: 64.0,
+                },
                 radiusX: 14.0,
                 radiusY: 14.0,
             };
             self.d2d_ctx.FillRoundedRectangle(&input_rr, &self.input_bg);
-            self.d2d_ctx.DrawRoundedRectangle(&input_rr, &self.rim_brush, 1.0, None);
+            self.d2d_ctx
+                .DrawRoundedRectangle(&input_rr, &self.rim_brush, 1.0, None);
 
             let query_display = if self.query.is_empty() {
                 "Search Windows apps & shortcuts...".to_string()
@@ -461,15 +536,29 @@ impl LauncherWindow {
                 &self.d2d_ctx,
                 &query_display,
                 &self.fmt_query,
-                if self.query.is_empty() { &self.text_muted } else { &self.text_primary },
-                D2D_RECT_F { left: 32.0, top: 16.0, right: w - 110.0, bottom: 64.0 },
+                if self.query.is_empty() {
+                    &self.text_muted
+                } else {
+                    &self.text_primary
+                },
+                D2D_RECT_F {
+                    left: 32.0,
+                    top: 16.0,
+                    right: w - 110.0,
+                    bottom: 64.0,
+                },
             );
             draw_launcher_text(
                 &self.d2d_ctx,
                 "ALT+SPACE",
                 &self.fmt_badge,
                 &self.accent_brush,
-                D2D_RECT_F { left: w - 112.0, top: 16.0, right: w - 28.0, bottom: 64.0 },
+                D2D_RECT_F {
+                    left: w - 112.0,
+                    top: 16.0,
+                    right: w - 28.0,
+                    bottom: 64.0,
+                },
             );
 
             // Results list
@@ -481,7 +570,12 @@ impl LauncherWindow {
                     "No matching Start Menu apps found",
                     &self.fmt_row,
                     &self.text_muted,
-                    D2D_RECT_F { left: 28.0, top: list_top + 14.0, right: w - 28.0, bottom: list_top + 48.0 },
+                    D2D_RECT_F {
+                        left: 28.0,
+                        top: list_top + 14.0,
+                        right: w - 28.0,
+                        bottom: list_top + 48.0,
+                    },
                 );
             } else {
                 for (i, app) in matches.iter().enumerate() {
@@ -494,16 +588,30 @@ impl LauncherWindow {
                     };
                     let selected = i == self.selected_idx;
                     if selected {
-                        let rr = D2D1_ROUNDED_RECT { rect, radiusX: 11.0, radiusY: 11.0 };
+                        let rr = D2D1_ROUNDED_RECT {
+                            rect,
+                            radiusX: 11.0,
+                            radiusY: 11.0,
+                        };
                         self.d2d_ctx.FillRoundedRectangle(&rr, &self.row_active_bg);
-                        self.d2d_ctx.DrawRoundedRectangle(&rr, &self.row_active_rim, 1.0, None);
+                        self.d2d_ctx
+                            .DrawRoundedRectangle(&rr, &self.row_active_rim, 1.0, None);
                     }
                     draw_launcher_text(
                         &self.d2d_ctx,
                         &app.name,
                         &self.fmt_row,
-                        if selected { &self.text_primary } else { &self.text_primary },
-                        D2D_RECT_F { left: 30.0, top: y + 2.0, right: w - 110.0, bottom: y + 24.0 },
+                        if selected {
+                            &self.text_primary
+                        } else {
+                            &self.text_primary
+                        },
+                        D2D_RECT_F {
+                            left: 30.0,
+                            top: y + 2.0,
+                            right: w - 110.0,
+                            bottom: y + 24.0,
+                        },
                     );
                     let folder_hint = app
                         .shortcut_path
@@ -516,7 +624,12 @@ impl LauncherWindow {
                         folder_hint,
                         &self.fmt_sub,
                         &self.text_muted,
-                        D2D_RECT_F { left: 30.0, top: y + 22.0, right: w - 110.0, bottom: y + 39.0 },
+                        D2D_RECT_F {
+                            left: 30.0,
+                            top: y + 22.0,
+                            right: w - 110.0,
+                            bottom: y + 39.0,
+                        },
                     );
                     if selected {
                         draw_launcher_text(
@@ -524,7 +637,12 @@ impl LauncherWindow {
                             "Enter to Open",
                             &self.fmt_badge,
                             &self.accent_brush,
-                            D2D_RECT_F { left: w - 130.0, top: y, right: w - 28.0, bottom: y + row_h },
+                            D2D_RECT_F {
+                                left: w - 130.0,
+                                top: y,
+                                right: w - 28.0,
+                                bottom: y + row_h,
+                            },
                         );
                     }
                     self.row_rects.push((rect, i));
@@ -541,7 +659,12 @@ impl LauncherWindow {
                 &footer,
                 &self.fmt_sub,
                 &self.text_muted,
-                D2D_RECT_F { left: 24.0, top: h - 30.0, right: w - 24.0, bottom: h - 10.0 },
+                D2D_RECT_F {
+                    left: 24.0,
+                    top: h - 30.0,
+                    right: w - 24.0,
+                    bottom: h - 10.0,
+                },
             );
 
             self.d2d_ctx.EndDraw(None, None)?;
@@ -557,64 +680,68 @@ unsafe fn draw_launcher_text(
     fmt: &IDWriteTextFormat,
     brush: &ID2D1SolidColorBrush,
     rect: D2D_RECT_F,
-) { unsafe {
-    let wide: Vec<u16> = text.encode_utf16().collect();
-    if wide.is_empty() {
-        return;
+) {
+    unsafe {
+        let wide: Vec<u16> = text.encode_utf16().collect();
+        if wide.is_empty() {
+            return;
+        }
+        ctx.DrawText(
+            &wide,
+            fmt,
+            &rect,
+            brush,
+            D2D1_DRAW_TEXT_OPTIONS_CLIP,
+            DWRITE_MEASURING_MODE_NATURAL,
+        );
     }
-    ctx.DrawText(
-        &wide,
-        fmt,
-        &rect,
-        brush,
-        D2D1_DRAW_TEXT_OPTIONS_CLIP,
-        DWRITE_MEASURING_MODE_NATURAL,
-    );
-}}
+}
 
 unsafe extern "system" fn launcher_wnd_proc(
     hwnd: HWND,
     msg: u32,
     wparam: WPARAM,
     lparam: LPARAM,
-) -> LRESULT { unsafe {
-    match msg {
-        WM_CHAR => {
-            let code = wparam.0 as u32;
-            if code >= 0x20 && code != 0x7F {
-                if let Some(c) = char::from_u32(code) {
-                    push_event(LauncherEvent::Char(c));
+) -> LRESULT {
+    unsafe {
+        match msg {
+            WM_CHAR => {
+                let code = wparam.0 as u32;
+                if code >= 0x20 && code != 0x7F {
+                    if let Some(c) = char::from_u32(code) {
+                        push_event(LauncherEvent::Char(c));
+                    }
                 }
+                LRESULT(0)
             }
-            LRESULT(0)
-        }
-        WM_KEYDOWN => {
-            let vk = wparam.0 as u16;
-            if vk == VK_BACK.0 {
-                push_event(LauncherEvent::Backspace);
-            } else if vk == VK_UP.0 {
-                push_event(LauncherEvent::MoveUp);
-            } else if vk == VK_DOWN.0 {
-                push_event(LauncherEvent::MoveDown);
-            } else if vk == VK_RETURN.0 {
-                push_event(LauncherEvent::LaunchSelected);
-            } else if vk == VK_ESCAPE.0 {
-                push_event(LauncherEvent::Hide);
+            WM_KEYDOWN => {
+                let vk = wparam.0 as u16;
+                if vk == VK_BACK.0 {
+                    push_event(LauncherEvent::Backspace);
+                } else if vk == VK_UP.0 {
+                    push_event(LauncherEvent::MoveUp);
+                } else if vk == VK_DOWN.0 {
+                    push_event(LauncherEvent::MoveDown);
+                } else if vk == VK_RETURN.0 {
+                    push_event(LauncherEvent::LaunchSelected);
+                } else if vk == VK_ESCAPE.0 {
+                    push_event(LauncherEvent::Hide);
+                }
+                LRESULT(0)
             }
-            LRESULT(0)
-        }
-        WM_LBUTTONDOWN => {
-            let x = (lparam.0 & 0xFFFF) as i16 as f32;
-            let y = ((lparam.0 >> 16) & 0xFFFF) as i16 as f32;
-            push_event(LauncherEvent::Click(x, y));
-            LRESULT(0)
-        }
-        WM_ACTIVATE => {
-            if (wparam.0 & 0xFFFF) == 0 {
-                push_event(LauncherEvent::Hide);
+            WM_LBUTTONDOWN => {
+                let x = (lparam.0 & 0xFFFF) as i16 as f32;
+                let y = ((lparam.0 >> 16) & 0xFFFF) as i16 as f32;
+                push_event(LauncherEvent::Click(x, y));
+                LRESULT(0)
             }
-            LRESULT(0)
+            WM_ACTIVATE => {
+                if (wparam.0 & 0xFFFF) == 0 {
+                    push_event(LauncherEvent::Hide);
+                }
+                LRESULT(0)
+            }
+            _ => DefWindowProcW(hwnd, msg, wparam, lparam),
         }
-        _ => DefWindowProcW(hwnd, msg, wparam, lparam),
     }
-}}
+}

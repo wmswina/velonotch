@@ -4,8 +4,8 @@ use std::collections::HashSet;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use windows::Win32::Media::Audio::Endpoints::IAudioEndpointVolume;
-use windows::Win32::Media::Audio::{eConsole, eRender, IMMDeviceEnumerator, MMDeviceEnumerator};
-use windows::Win32::System::Com::{CoCreateInstance, CLSCTX_ALL};
+use windows::Win32::Media::Audio::{IMMDeviceEnumerator, MMDeviceEnumerator, eConsole, eRender};
+use windows::Win32::System::Com::{CLSCTX_ALL, CoCreateInstance};
 
 const DEFAULT_PRAYERS: [(&str, &str); 5] = [
     ("Fajr", "05:54"),
@@ -386,8 +386,13 @@ impl DailyScheduler {
         }
         std::thread::spawn(move || {
             let encoded = url_encode_query(&query_city);
-            let path = format!("/v1/search?name={}&count=1&language=en&format=json", encoded);
-            if let Some(body) = crate::lyrics::winhttp_https_get("geocoding-api.open-meteo.com", &path) {
+            let path = format!(
+                "/v1/search?name={}&count=1&language=en&format=json",
+                encoded
+            );
+            if let Some(body) =
+                crate::lyrics::winhttp_https_get("geocoding-api.open-meteo.com", &path)
+            {
                 if let Ok(geo) = serde_json::from_str::<PrayerGeocodeResponse>(&body) {
                     if let Some(first) = geo.results.and_then(|mut v| v.drain(..).next()) {
                         let country = first.country.unwrap_or_default();
@@ -442,7 +447,9 @@ impl DailyScheduler {
     /// firing at most once per prayer per day. Also triggers a fresh fetch at midnight rollover.
     pub fn poll_prayer_notification(&mut self) -> Option<(String, String, bool)> {
         let mut st = LocalClockTime::default();
-        unsafe { GetLocalTime(&mut st); }
+        unsafe {
+            GetLocalTime(&mut st);
+        }
         let today = (st.year, st.month, st.day);
 
         let should_refetch = self
@@ -499,20 +506,24 @@ impl DailyScheduler {
 
     pub fn prayer_rows(&self) -> Vec<PrayerRow> {
         let mut st = LocalClockTime::default();
-        unsafe { GetLocalTime(&mut st); }
+        unsafe {
+            GetLocalTime(&mut st);
+        }
         let now_mins = (st.hour as u32) * 60 + (st.minute as u32);
 
         let timings = self
             .prayer_state
             .lock()
             .map(|g| g.timings.clone())
-            .unwrap_or_else(|_| [
-                ("Fajr", DEFAULT_PRAYERS[0].1.to_string()),
-                ("Dhuhr", DEFAULT_PRAYERS[1].1.to_string()),
-                ("Asr", DEFAULT_PRAYERS[2].1.to_string()),
-                ("Maghrib", DEFAULT_PRAYERS[3].1.to_string()),
-                ("Isha", DEFAULT_PRAYERS[4].1.to_string()),
-            ]);
+            .unwrap_or_else(|_| {
+                [
+                    ("Fajr", DEFAULT_PRAYERS[0].1.to_string()),
+                    ("Dhuhr", DEFAULT_PRAYERS[1].1.to_string()),
+                    ("Asr", DEFAULT_PRAYERS[2].1.to_string()),
+                    ("Maghrib", DEFAULT_PRAYERS[3].1.to_string()),
+                    ("Isha", DEFAULT_PRAYERS[4].1.to_string()),
+                ]
+            });
 
         let mut next_idx: Option<usize> = None;
         for (i, (_, hhmm)) in timings.iter().enumerate() {
@@ -571,7 +582,9 @@ fn fetch_prayers_once(state: &Arc<Mutex<LivePrayerData>>) {
     };
 
     let mut st = LocalClockTime::default();
-    unsafe { GetLocalTime(&mut st); }
+    unsafe {
+        GetLocalTime(&mut st);
+    }
 
     let method_param = match country.trim().to_ascii_lowercase().as_str() {
         "malaysia" => "&method=17",

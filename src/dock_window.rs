@@ -2,62 +2,61 @@ use crate::config::{DockConfig, PinnedAppEntry, VeloConfig};
 use crate::gpu::GpuContext;
 use crate::physics::dock_cosine_scale;
 use crate::telemetry::HardwareVitals;
-use std::collections::hash_map::DefaultHasher;
 use std::collections::HashMap;
+use std::collections::hash_map::DefaultHasher;
 use std::ffi::c_void;
 use std::hash::{Hash, Hasher};
 use std::sync::atomic::{AtomicBool, AtomicI32, Ordering};
 use std::time::{Duration, Instant};
 
-use windows::core::{w, HSTRING, PCWSTR};
-use windows::core::BOOL;
 use windows::Win32::Foundation::{HANDLE, HINSTANCE, HWND, LPARAM, LRESULT, POINT, SIZE, WPARAM};
 use windows::Win32::Graphics::Direct2D::Common::{
-    D2D1_ALPHA_MODE_PREMULTIPLIED, D2D1_COLOR_F, D2D1_PIXEL_FORMAT, D2D_RECT_F,
-    D2D_SIZE_U,
+    D2D_RECT_F, D2D_SIZE_U, D2D1_ALPHA_MODE_PREMULTIPLIED, D2D1_COLOR_F, D2D1_PIXEL_FORMAT,
 };
-use windows_numerics::Vector2 as D2D_POINT_2F;
 use windows::Win32::Graphics::Direct2D::{
-    ID2D1Bitmap1, ID2D1DeviceContext, ID2D1SolidColorBrush, D2D1_BITMAP_OPTIONS_NONE,
-    D2D1_BITMAP_PROPERTIES1, D2D1_DRAW_TEXT_OPTIONS_CLIP,
-    D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC, D2D1_ROUNDED_RECT,
+    D2D1_BITMAP_OPTIONS_NONE, D2D1_BITMAP_PROPERTIES1, D2D1_DRAW_TEXT_OPTIONS_CLIP,
+    D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC, D2D1_ROUNDED_RECT, ID2D1Bitmap1,
+    ID2D1DeviceContext, ID2D1SolidColorBrush,
 };
 use windows::Win32::Graphics::DirectComposition::{IDCompositionTarget, IDCompositionVisual};
 use windows::Win32::Graphics::DirectWrite::{
-    IDWriteTextFormat, DWRITE_FONT_STRETCH_NORMAL, DWRITE_FONT_STYLE_NORMAL,
-    DWRITE_FONT_WEIGHT_BOLD, DWRITE_FONT_WEIGHT_SEMI_BOLD, DWRITE_MEASURING_MODE_NATURAL,
-    DWRITE_PARAGRAPH_ALIGNMENT_CENTER, DWRITE_TEXT_ALIGNMENT_CENTER,
-    DWRITE_TEXT_ALIGNMENT_LEADING, DWRITE_TEXT_ALIGNMENT_TRAILING, DWRITE_WORD_WRAPPING_NO_WRAP,
+    DWRITE_FONT_STRETCH_NORMAL, DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_WEIGHT_BOLD,
+    DWRITE_FONT_WEIGHT_SEMI_BOLD, DWRITE_MEASURING_MODE_NATURAL, DWRITE_PARAGRAPH_ALIGNMENT_CENTER,
+    DWRITE_TEXT_ALIGNMENT_CENTER, DWRITE_TEXT_ALIGNMENT_LEADING, DWRITE_TEXT_ALIGNMENT_TRAILING,
+    DWRITE_WORD_WRAPPING_NO_WRAP, IDWriteTextFormat,
 };
-use windows::Win32::Graphics::Dwm::{DwmGetWindowAttribute, DWMWA_CLOAKED};
+use windows::Win32::Graphics::Dwm::{DWMWA_CLOAKED, DwmGetWindowAttribute};
 use windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT_B8G8R8A8_UNORM;
 use windows::Win32::Graphics::Dxgi::IDXGISwapChain1;
 use windows::Win32::Graphics::Gdi::{
-    CreateCompatibleDC, CreateDIBSection, DeleteDC, DeleteObject, SelectObject, BITMAPINFO,
-    BITMAPINFOHEADER, DIB_RGB_COLORS, HBITMAP, HBRUSH, HDC, HGDIOBJ,
+    BITMAPINFO, BITMAPINFOHEADER, CreateCompatibleDC, CreateDIBSection, DIB_RGB_COLORS, DeleteDC,
+    DeleteObject, HBITMAP, HBRUSH, HDC, HGDIOBJ, SelectObject,
 };
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::Input::KeyboardAndMouse::{ReleaseCapture, SetCapture};
 use windows::Win32::UI::Shell::{
-    IShellItemImageFactory, SHCreateItemFromParsingName, ShellExecuteW, SIIGBF_BIGGERSIZEOK,
-    SIIGBF_RESIZETOFIT,
+    IShellItemImageFactory, SHCreateItemFromParsingName, SIIGBF_BIGGERSIZEOK, SIIGBF_RESIZETOFIT,
+    ShellExecuteW,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    AppendMenuW, BringWindowToTop, CreatePopupMenu, CreateWindowExW, DefWindowProcW, DestroyMenu,
-    DrawIconEx, EnumChildWindows, EnumWindows, GetClassLongPtrW, GetClassNameW, GetCursorPos,
-    GetForegroundWindow, GetSystemMetrics, GetWindow, GetWindowLongW, GetWindowPlacement,
-    GetWindowTextW, GetWindowThreadProcessId, IsIconic, IsWindow, IsWindowVisible, LoadIconW,
-    PostMessageW, RegisterClassExW, SendMessageTimeoutW, SetForegroundWindow, SetWindowLongW,
-    SetWindowPos, ShowWindow, ShowWindowAsync, TrackPopupMenu, DI_NORMAL, GCLP_HICON, GCLP_HICONSM,
-    GWL_EXSTYLE, GW_OWNER, HICON, HMENU, ICON_BIG, ICON_SMALL2, IDI_APPLICATION, MF_STRING,
-    SM_CXSCREEN, SM_CYSCREEN, SMTO_ABORTIFHUNG, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE,
-    SWP_NOSIZE, SWP_NOZORDER, SW_MINIMIZE, SW_RESTORE, SW_SHOWMAXIMIZED, SW_SHOWNORMAL,
-    TPM_BOTTOMALIGN, TPM_LEFTALIGN, TPM_NONOTIFY, TPM_RETURNCMD, WINDOWPLACEMENT,
+    AppendMenuW, BringWindowToTop, CreatePopupMenu, CreateWindowExW, DI_NORMAL, DefWindowProcW,
+    DestroyMenu, DrawIconEx, EnumChildWindows, EnumWindows, GCLP_HICON, GCLP_HICONSM, GW_OWNER,
+    GWL_EXSTYLE, GetClassLongPtrW, GetClassNameW, GetCursorPos, GetForegroundWindow,
+    GetSystemMetrics, GetWindow, GetWindowLongW, GetWindowPlacement, GetWindowTextW,
+    GetWindowThreadProcessId, HICON, HMENU, ICON_BIG, ICON_SMALL2, IDI_APPLICATION, IsIconic,
+    IsWindow, IsWindowVisible, LoadIconW, MF_STRING, PostMessageW, RegisterClassExW, SM_CXSCREEN,
+    SM_CYSCREEN, SMTO_ABORTIFHUNG, SW_MINIMIZE, SW_RESTORE, SW_SHOWMAXIMIZED, SW_SHOWNORMAL,
+    SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SendMessageTimeoutW,
+    SetForegroundWindow, SetWindowLongW, SetWindowPos, ShowWindow, ShowWindowAsync,
+    TPM_BOTTOMALIGN, TPM_LEFTALIGN, TPM_NONOTIFY, TPM_RETURNCMD, TrackPopupMenu, WINDOWPLACEMENT,
     WM_CAPTURECHANGED, WM_CLOSE, WM_GETICON, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE,
     WM_RBUTTONUP, WNDCLASSEXW, WPF_RESTORETOMAXIMIZED, WS_EX_APPWINDOW, WS_EX_LAYERED,
     WS_EX_NOREDIRECTIONBITMAP, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_EX_TRANSPARENT, WS_POPUP,
     WS_VISIBLE,
 };
+use windows::core::BOOL;
+use windows::core::{HSTRING, PCWSTR, w};
+use windows_numerics::Vector2 as D2D_POINT_2F;
 
 const PROCESS_QUERY_LIMITED_INFORMATION: u32 = 0x1000;
 
@@ -116,7 +115,11 @@ unsafe extern "system" {
 
 #[link(name = "kernel32")]
 unsafe extern "system" {
-    fn OpenProcess(dw_desired_access: u32, b_inherit_handle: i32, dw_process_id: u32) -> *mut c_void;
+    fn OpenProcess(
+        dw_desired_access: u32,
+        b_inherit_handle: i32,
+        dw_process_id: u32,
+    ) -> *mut c_void;
     fn QueryFullProcessImageNameW(
         h_process: *mut c_void,
         dw_flags: u32,
@@ -269,59 +272,129 @@ impl DockWindow {
                 gpu.create_composition_surface(hwnd, win_w as u32, win_h as u32)?;
 
             let glass_brush = d2d_ctx.CreateSolidColorBrush(
-                &D2D1_COLOR_F { r: 0.055, g: 0.067, b: 0.094, a: 0.90 },
+                &D2D1_COLOR_F {
+                    r: 0.055,
+                    g: 0.067,
+                    b: 0.094,
+                    a: 0.90,
+                },
                 None,
             )?;
             let rim_brush = d2d_ctx.CreateSolidColorBrush(
-                &D2D1_COLOR_F { r: 1.0, g: 1.0, b: 1.0, a: 0.14 },
+                &D2D1_COLOR_F {
+                    r: 1.0,
+                    g: 1.0,
+                    b: 1.0,
+                    a: 0.14,
+                },
                 None,
             )?;
             let hover_tile_brush = d2d_ctx.CreateSolidColorBrush(
-                &D2D1_COLOR_F { r: 1.0, g: 1.0, b: 1.0, a: 0.10 },
+                &D2D1_COLOR_F {
+                    r: 1.0,
+                    g: 1.0,
+                    b: 1.0,
+                    a: 0.10,
+                },
                 None,
             )?;
             let accent_brush = d2d_ctx.CreateSolidColorBrush(
-                &D2D1_COLOR_F { r: 0.376, g: 0.804, b: 1.0, a: 1.0 },
+                &D2D1_COLOR_F {
+                    r: 0.376,
+                    g: 0.804,
+                    b: 1.0,
+                    a: 1.0,
+                },
                 None,
             )?;
             let inactive_dot_brush = d2d_ctx.CreateSolidColorBrush(
-                &D2D1_COLOR_F { r: 0.80, g: 0.84, b: 0.90, a: 0.55 },
+                &D2D1_COLOR_F {
+                    r: 0.80,
+                    g: 0.84,
+                    b: 0.90,
+                    a: 0.55,
+                },
                 None,
             )?;
             let tooltip_bg_brush = d2d_ctx.CreateSolidColorBrush(
-                &D2D1_COLOR_F { r: 0.07, g: 0.09, b: 0.13, a: 0.95 },
+                &D2D1_COLOR_F {
+                    r: 0.07,
+                    g: 0.09,
+                    b: 0.13,
+                    a: 0.95,
+                },
                 None,
             )?;
             let text_brush = d2d_ctx.CreateSolidColorBrush(
-                &D2D1_COLOR_F { r: 0.95, g: 0.97, b: 1.0, a: 1.0 },
+                &D2D1_COLOR_F {
+                    r: 0.95,
+                    g: 0.97,
+                    b: 1.0,
+                    a: 1.0,
+                },
                 None,
             )?;
             let muted_brush = d2d_ctx.CreateSolidColorBrush(
-                &D2D1_COLOR_F { r: 0.64, g: 0.70, b: 0.80, a: 0.92 },
+                &D2D1_COLOR_F {
+                    r: 0.64,
+                    g: 0.70,
+                    b: 0.80,
+                    a: 0.92,
+                },
                 None,
             )?;
             let green_brush = d2d_ctx.CreateSolidColorBrush(
-                &D2D1_COLOR_F { r: 0.25, g: 0.85, b: 0.56, a: 1.0 },
+                &D2D1_COLOR_F {
+                    r: 0.25,
+                    g: 0.85,
+                    b: 0.56,
+                    a: 1.0,
+                },
                 None,
             )?;
             let amber_brush = d2d_ctx.CreateSolidColorBrush(
-                &D2D1_COLOR_F { r: 0.98, g: 0.72, b: 0.24, a: 1.0 },
+                &D2D1_COLOR_F {
+                    r: 0.98,
+                    g: 0.72,
+                    b: 0.24,
+                    a: 1.0,
+                },
                 None,
             )?;
             let danger_brush = d2d_ctx.CreateSolidColorBrush(
-                &D2D1_COLOR_F { r: 0.98, g: 0.36, b: 0.42, a: 1.0 },
+                &D2D1_COLOR_F {
+                    r: 0.98,
+                    g: 0.36,
+                    b: 0.42,
+                    a: 1.0,
+                },
                 None,
             )?;
             let vitals_card_brush = d2d_ctx.CreateSolidColorBrush(
-                &D2D1_COLOR_F { r: 1.0, g: 1.0, b: 1.0, a: 0.045 },
+                &D2D1_COLOR_F {
+                    r: 1.0,
+                    g: 1.0,
+                    b: 1.0,
+                    a: 0.045,
+                },
                 None,
             )?;
             let vitals_card_hover_brush = d2d_ctx.CreateSolidColorBrush(
-                &D2D1_COLOR_F { r: 1.0, g: 1.0, b: 1.0, a: 0.095 },
+                &D2D1_COLOR_F {
+                    r: 1.0,
+                    g: 1.0,
+                    b: 1.0,
+                    a: 0.095,
+                },
                 None,
             )?;
             let vitals_track_brush = d2d_ctx.CreateSolidColorBrush(
-                &D2D1_COLOR_F { r: 1.0, g: 1.0, b: 1.0, a: 0.11 },
+                &D2D1_COLOR_F {
+                    r: 1.0,
+                    g: 1.0,
+                    b: 1.0,
+                    a: 0.11,
+                },
                 None,
             )?;
 
@@ -341,11 +414,28 @@ impl DockWindow {
                 Ok(fmt)
             };
 
-            let tooltip_fmt = make_fmt(DWRITE_FONT_WEIGHT_SEMI_BOLD, 11.5, DWRITE_TEXT_ALIGNMENT_CENTER)?;
-            let vitals_label_fmt = make_fmt(DWRITE_FONT_WEIGHT_SEMI_BOLD, 9.0, DWRITE_TEXT_ALIGNMENT_LEADING)?;
-            let vitals_label_center_fmt = make_fmt(DWRITE_FONT_WEIGHT_SEMI_BOLD, 8.5, DWRITE_TEXT_ALIGNMENT_CENTER)?;
-            let vitals_val_right_fmt = make_fmt(DWRITE_FONT_WEIGHT_BOLD, 10.5, DWRITE_TEXT_ALIGNMENT_TRAILING)?;
-            let vitals_val_center_fmt = make_fmt(DWRITE_FONT_WEIGHT_BOLD, 11.5, DWRITE_TEXT_ALIGNMENT_CENTER)?;
+            let tooltip_fmt = make_fmt(
+                DWRITE_FONT_WEIGHT_SEMI_BOLD,
+                11.5,
+                DWRITE_TEXT_ALIGNMENT_CENTER,
+            )?;
+            let vitals_label_fmt = make_fmt(
+                DWRITE_FONT_WEIGHT_SEMI_BOLD,
+                9.0,
+                DWRITE_TEXT_ALIGNMENT_LEADING,
+            )?;
+            let vitals_label_center_fmt = make_fmt(
+                DWRITE_FONT_WEIGHT_SEMI_BOLD,
+                8.5,
+                DWRITE_TEXT_ALIGNMENT_CENTER,
+            )?;
+            let vitals_val_right_fmt = make_fmt(
+                DWRITE_FONT_WEIGHT_BOLD,
+                10.5,
+                DWRITE_TEXT_ALIGNMENT_TRAILING,
+            )?;
+            let vitals_val_center_fmt =
+                make_fmt(DWRITE_FONT_WEIGHT_BOLD, 11.5, DWRITE_TEXT_ALIGNMENT_CENTER)?;
 
             let mut dock = Self {
                 hwnd,
@@ -432,7 +522,11 @@ impl DockWindow {
     }
 
     pub fn is_animating(&self) -> bool {
-        let target = if !self.auto_hide || self.dock_revealed { 1.0 } else { 0.0 };
+        let target = if !self.auto_hide || self.dock_revealed {
+            1.0
+        } else {
+            0.0
+        };
         (self.reveal_progress - target).abs() > 0.005
             || self.scales_moving
             || self.drag_pinned_idx.is_some()
@@ -467,7 +561,9 @@ impl DockWindow {
                 let mut swapped = false;
                 if cur_pin_idx > 0 {
                     let prev_id = &self.pinned[cur_pin_idx - 1].id;
-                    if let Some(prev_app) = self.apps.iter().find(|a| a.is_pinned && &a.id == prev_id) {
+                    if let Some(prev_app) =
+                        self.apps.iter().find(|a| a.is_pinned && &a.id == prev_id)
+                    {
                         let prev_center = (prev_app.slot_left + prev_app.slot_right) * 0.5;
                         if cur_x < prev_center {
                             self.pinned.swap(cur_pin_idx, cur_pin_idx - 1);
@@ -478,7 +574,9 @@ impl DockWindow {
                 }
                 if !swapped && cur_pin_idx + 1 < self.pinned.len() {
                     let next_id = &self.pinned[cur_pin_idx + 1].id;
-                    if let Some(next_app) = self.apps.iter().find(|a| a.is_pinned && &a.id == next_id) {
+                    if let Some(next_app) =
+                        self.apps.iter().find(|a| a.is_pinned && &a.id == next_id)
+                    {
                         let next_center = (next_app.slot_left + next_app.slot_right) * 0.5;
                         if cur_x > next_center {
                             self.pinned.swap(cur_pin_idx, cur_pin_idx + 1);
@@ -577,8 +675,18 @@ impl DockWindow {
                             if let Ok(menu) = CreatePopupMenu() {
                                 const CMD_OPEN_ARGUS: usize = 201;
                                 const CMD_HIDE_VITALS: usize = 202;
-                                let _ = AppendMenuW(menu, MF_STRING, CMD_OPEN_ARGUS, w!("Open Argus System Monitor"));
-                                let _ = AppendMenuW(menu, MF_STRING, CMD_HIDE_VITALS, w!("Hide Dock Vitals"));
+                                let _ = AppendMenuW(
+                                    menu,
+                                    MF_STRING,
+                                    CMD_OPEN_ARGUS,
+                                    w!("Open Argus System Monitor"),
+                                );
+                                let _ = AppendMenuW(
+                                    menu,
+                                    MF_STRING,
+                                    CMD_HIDE_VITALS,
+                                    w!("Hide Dock Vitals"),
+                                );
                                 let mut pt = POINT::default();
                                 let _ = GetCursorPos(&mut pt);
                                 let _ = SetForegroundWindow(self.hwnd);
@@ -594,7 +702,9 @@ impl DockWindow {
                                 .0 as usize;
                                 let _ = DestroyMenu(menu);
                                 match cmd {
-                                    CMD_OPEN_ARGUS => crate::argus_window::ArgusWindow::request_toggle(),
+                                    CMD_OPEN_ARGUS => {
+                                        crate::argus_window::ArgusWindow::request_toggle()
+                                    }
                                     CMD_HIDE_VITALS => {
                                         self.set_show_vitals(false);
                                         VeloConfig::save_dock_show_vitals(false);
@@ -629,10 +739,20 @@ impl DockWindow {
 
                         if let Some(pidx) = pin_idx {
                             if pidx > 0 {
-                                let _ = AppendMenuW(menu, MF_STRING, CMD_MOVE_LEFT, w!("Move Left \u{2190}"));
+                                let _ = AppendMenuW(
+                                    menu,
+                                    MF_STRING,
+                                    CMD_MOVE_LEFT,
+                                    w!("Move Left \u{2190}"),
+                                );
                             }
                             if pidx + 1 < self.pinned.len() {
-                                let _ = AppendMenuW(menu, MF_STRING, CMD_MOVE_RIGHT, w!("Move Right \u{2192}"));
+                                let _ = AppendMenuW(
+                                    menu,
+                                    MF_STRING,
+                                    CMD_MOVE_RIGHT,
+                                    w!("Move Right \u{2192}"),
+                                );
                             }
                         }
                         if !app.target.is_empty() {
@@ -721,7 +841,9 @@ impl DockWindow {
             self.last_refresh = Instant::now();
         }
         // Refresh open Windows applications every 600ms (paused while dragging a pinned slot)
-        if self.drag_pinned_idx.is_none() && self.last_refresh.elapsed() >= Duration::from_millis(600) {
+        if self.drag_pinned_idx.is_none()
+            && self.last_refresh.elapsed() >= Duration::from_millis(600)
+        {
             self.refresh_open_apps();
             self.last_refresh = Instant::now();
         }
@@ -759,7 +881,8 @@ impl DockWindow {
         let pill_left_base = (self.win_w as f32 - base_pill_w) * 0.5;
 
         let trigger_half_w = (base_pill_w * 0.5).clamp(130.0, 260.0);
-        let in_bottom_center_trigger = (cursor.x - self.screen_w / 2).abs() as f32 <= trigger_half_w
+        let in_bottom_center_trigger = (cursor.x - self.screen_w / 2).abs() as f32
+            <= trigger_half_w
             && cursor.y >= self.screen_h - 12;
         let in_revealed_zone = local_x >= pill_left_base - 24.0
             && local_x <= pill_left_base + base_pill_w + 24.0
@@ -792,7 +915,11 @@ impl DockWindow {
             self.hide_deadline = None;
         }
 
-        let reveal_target = if !self.auto_hide || self.dock_revealed { 1.0 } else { 0.0 };
+        let reveal_target = if !self.auto_hide || self.dock_revealed {
+            1.0
+        } else {
+            0.0
+        };
         let reveal_lerp = (dt * 16.0).clamp(0.08, 1.0);
         self.reveal_progress += (reveal_target - self.reveal_progress) * reveal_lerp;
         if (reveal_target - self.reveal_progress).abs() < 0.004 {
@@ -849,10 +976,8 @@ impl DockWindow {
         let mut total_icons_w = 0.0f32;
         let mut scales_moving = false;
         for (idx, app) in self.apps.iter_mut().enumerate() {
-            let approx_center = pill_left_base
-                + pad_x
-                + idx as f32 * (self.base_icon + gap)
-                + self.base_icon * 0.5;
+            let approx_center =
+                pill_left_base + pad_x + idx as f32 * (self.base_icon + gap) + self.base_icon * 0.5;
             let target_scale = if icons_active {
                 dock_cosine_scale((local_x - approx_center).abs(), radius, self.max_scale)
             } else {
@@ -937,7 +1062,10 @@ impl DockWindow {
         };
 
         let mut hasher = DefaultHasher::new();
-        (self.reveal_progress * 1000.0).round().to_bits().hash(&mut hasher);
+        (self.reveal_progress * 1000.0)
+            .round()
+            .to_bits()
+            .hash(&mut hasher);
         self.hovered_idx.hash(&mut hasher);
         self.vitals_hovered.hash(&mut hasher);
         vitals_card_hover.hash(&mut hasher);
@@ -989,8 +1117,10 @@ impl DockWindow {
                 radiusX: 20.0,
                 radiusY: 20.0,
             };
-            self.d2d_ctx.FillRoundedRectangle(&capsule, &self.glass_brush);
-            self.d2d_ctx.DrawRoundedRectangle(&capsule, &self.rim_brush, 1.0, None);
+            self.d2d_ctx
+                .FillRoundedRectangle(&capsule, &self.glass_brush);
+            self.d2d_ctx
+                .DrawRoundedRectangle(&capsule, &self.rim_brush, 1.0, None);
 
             if self.apps.is_empty() && !self.show_vitals {
                 let empty_msg: Vec<u16> = "VeloNotch Dock · Open any app".encode_utf16().collect();
@@ -1039,9 +1169,11 @@ impl DockWindow {
                             radiusX: 11.0,
                             radiusY: 11.0,
                         };
-                        self.d2d_ctx.FillRoundedRectangle(&tile, &self.hover_tile_brush);
+                        self.d2d_ctx
+                            .FillRoundedRectangle(&tile, &self.hover_tile_brush);
                         if is_dragged {
-                            self.d2d_ctx.DrawRoundedRectangle(&tile, &self.accent_brush, 1.8, None);
+                            self.d2d_ctx
+                                .DrawRoundedRectangle(&tile, &self.accent_brush, 1.8, None);
                         }
                     }
 
@@ -1060,8 +1192,10 @@ impl DockWindow {
                             radiusX: 10.0,
                             radiusY: 10.0,
                         };
-                        self.d2d_ctx.FillRoundedRectangle(&badge, &self.hover_tile_brush);
-                        self.d2d_ctx.DrawRoundedRectangle(&badge, &self.rim_brush, 1.0, None);
+                        self.d2d_ctx
+                            .FillRoundedRectangle(&badge, &self.hover_tile_brush);
+                        self.d2d_ctx
+                            .DrawRoundedRectangle(&badge, &self.rim_brush, 1.0, None);
                         let ch = app
                             .title
                             .chars()
@@ -1110,7 +1244,8 @@ impl DockWindow {
                             let label: String = app.title.chars().take(28).collect();
                             let center_x = (app.slot_left + app.slot_right) * 0.5;
                             let tip_w = (label.len() as f32 * 7.2 + 24.0).clamp(84.0, 230.0);
-                            let tip_left = (center_x - tip_w * 0.5).clamp(8.0, self.win_w as f32 - tip_w - 8.0);
+                            let tip_left = (center_x - tip_w * 0.5)
+                                .clamp(8.0, self.win_w as f32 - tip_w - 8.0);
                             let tip_top = 4.0 + slide_y;
                             let tip_bottom = 28.0 + slide_y;
                             let tip_box = D2D1_ROUNDED_RECT {
@@ -1123,8 +1258,10 @@ impl DockWindow {
                                 radiusX: 8.0,
                                 radiusY: 8.0,
                             };
-                            self.d2d_ctx.FillRoundedRectangle(&tip_box, &self.tooltip_bg_brush);
-                            self.d2d_ctx.DrawRoundedRectangle(&tip_box, &self.rim_brush, 1.0, None);
+                            self.d2d_ctx
+                                .FillRoundedRectangle(&tip_box, &self.tooltip_bg_brush);
+                            self.d2d_ctx
+                                .DrawRoundedRectangle(&tip_box, &self.rim_brush, 1.0, None);
 
                             let wide: Vec<u16> = label.encode_utf16().collect();
                             self.d2d_ctx.DrawText(
@@ -1146,8 +1283,14 @@ impl DockWindow {
                     if !self.apps.is_empty() {
                         let sep_x = vr.left - DOCK_VITALS_GAP * 0.5;
                         self.d2d_ctx.DrawLine(
-                            D2D_POINT_2F { X: sep_x, Y: vr.top + 8.0 },
-                            D2D_POINT_2F { X: sep_x, Y: vr.bottom - 8.0 },
+                            D2D_POINT_2F {
+                                X: sep_x,
+                                Y: vr.top + 8.0,
+                            },
+                            D2D_POINT_2F {
+                                X: sep_x,
+                                Y: vr.bottom - 8.0,
+                            },
                             &self.rim_brush,
                             1.0,
                             None,
@@ -1188,8 +1331,16 @@ impl DockWindow {
                     } else {
                         &self.muted_brush
                     };
-                    let down_brush = if v.net_down_mbps >= 0.2 { &self.green_brush } else { &self.muted_brush };
-                    let up_brush = if v.net_up_mbps >= 0.2 { &self.accent_brush } else { &self.muted_brush };
+                    let down_brush = if v.net_down_mbps >= 0.2 {
+                        &self.green_brush
+                    } else {
+                        &self.muted_brush
+                    };
+                    let up_brush = if v.net_up_mbps >= 0.2 {
+                        &self.accent_brush
+                    } else {
+                        &self.muted_brush
+                    };
 
                     let draw_card_shell = |cr: D2D_RECT_F| {
                         let hov = self.vitals_hovered
@@ -1197,47 +1348,173 @@ impl DockWindow {
                             && local_x <= cr.right
                             && local_y >= cr.top
                             && local_y <= cr.bottom;
-                        let rr = D2D1_ROUNDED_RECT { rect: cr, radiusX: 10.0, radiusY: 10.0 };
+                        let rr = D2D1_ROUNDED_RECT {
+                            rect: cr,
+                            radiusX: 10.0,
+                            radiusY: 10.0,
+                        };
                         self.d2d_ctx.FillRoundedRectangle(
                             &rr,
-                            if hov { &self.vitals_card_hover_brush } else { &self.vitals_card_brush },
+                            if hov {
+                                &self.vitals_card_hover_brush
+                            } else {
+                                &self.vitals_card_brush
+                            },
                         );
                         self.d2d_ctx.DrawRoundedRectangle(
                             &rr,
-                            if hov { &self.accent_brush } else { &self.rim_brush },
+                            if hov {
+                                &self.accent_brush
+                            } else {
+                                &self.rim_brush
+                            },
                             if hov { 1.0 } else { 0.8 },
                             None,
                         );
                     };
 
                     // Card 1: CPU / GPU Temps (66px)
-                    let c1 = D2D_RECT_F { left: vr.left, top: card_top, right: vr.left + 66.0, bottom: card_bot };
+                    let c1 = D2D_RECT_F {
+                        left: vr.left,
+                        top: card_top,
+                        right: vr.left + 66.0,
+                        bottom: card_bot,
+                    };
                     draw_card_shell(c1);
                     let c1_mid = (card_top + card_bot) * 0.5;
                     let lbl_cpu: Vec<u16> = "CPU".encode_utf16().collect();
-                    let val_cpu: Vec<u16> = format!("{:.0}°", v.cpu_temp_c).encode_utf16().collect();
+                    let val_cpu: Vec<u16> =
+                        format!("{:.0}°", v.cpu_temp_c).encode_utf16().collect();
                     let lbl_gpu: Vec<u16> = "GPU".encode_utf16().collect();
-                    let val_gpu: Vec<u16> = format!("{:.0}°", v.gpu_temp_c).encode_utf16().collect();
-                    self.d2d_ctx.DrawText(&lbl_cpu, &self.vitals_label_fmt, &D2D_RECT_F { left: c1.left + 7.0, top: card_top + 4.0, right: c1.left + 32.0, bottom: c1_mid }, &self.muted_brush, D2D1_DRAW_TEXT_OPTIONS_CLIP, DWRITE_MEASURING_MODE_NATURAL);
-                    self.d2d_ctx.DrawText(&val_cpu, &self.vitals_val_right_fmt, &D2D_RECT_F { left: c1.left + 28.0, top: card_top + 4.0, right: c1.right - 7.0, bottom: c1_mid }, cpu_brush, D2D1_DRAW_TEXT_OPTIONS_CLIP, DWRITE_MEASURING_MODE_NATURAL);
-                    self.d2d_ctx.DrawText(&lbl_gpu, &self.vitals_label_fmt, &D2D_RECT_F { left: c1.left + 7.0, top: c1_mid, right: c1.left + 32.0, bottom: card_bot - 4.0 }, &self.muted_brush, D2D1_DRAW_TEXT_OPTIONS_CLIP, DWRITE_MEASURING_MODE_NATURAL);
-                    self.d2d_ctx.DrawText(&val_gpu, &self.vitals_val_right_fmt, &D2D_RECT_F { left: c1.left + 28.0, top: c1_mid, right: c1.right - 7.0, bottom: card_bot - 4.0 }, gpu_brush, D2D1_DRAW_TEXT_OPTIONS_CLIP, DWRITE_MEASURING_MODE_NATURAL);
+                    let val_gpu: Vec<u16> =
+                        format!("{:.0}°", v.gpu_temp_c).encode_utf16().collect();
+                    self.d2d_ctx.DrawText(
+                        &lbl_cpu,
+                        &self.vitals_label_fmt,
+                        &D2D_RECT_F {
+                            left: c1.left + 7.0,
+                            top: card_top + 4.0,
+                            right: c1.left + 32.0,
+                            bottom: c1_mid,
+                        },
+                        &self.muted_brush,
+                        D2D1_DRAW_TEXT_OPTIONS_CLIP,
+                        DWRITE_MEASURING_MODE_NATURAL,
+                    );
+                    self.d2d_ctx.DrawText(
+                        &val_cpu,
+                        &self.vitals_val_right_fmt,
+                        &D2D_RECT_F {
+                            left: c1.left + 28.0,
+                            top: card_top + 4.0,
+                            right: c1.right - 7.0,
+                            bottom: c1_mid,
+                        },
+                        cpu_brush,
+                        D2D1_DRAW_TEXT_OPTIONS_CLIP,
+                        DWRITE_MEASURING_MODE_NATURAL,
+                    );
+                    self.d2d_ctx.DrawText(
+                        &lbl_gpu,
+                        &self.vitals_label_fmt,
+                        &D2D_RECT_F {
+                            left: c1.left + 7.0,
+                            top: c1_mid,
+                            right: c1.left + 32.0,
+                            bottom: card_bot - 4.0,
+                        },
+                        &self.muted_brush,
+                        D2D1_DRAW_TEXT_OPTIONS_CLIP,
+                        DWRITE_MEASURING_MODE_NATURAL,
+                    );
+                    self.d2d_ctx.DrawText(
+                        &val_gpu,
+                        &self.vitals_val_right_fmt,
+                        &D2D_RECT_F {
+                            left: c1.left + 28.0,
+                            top: c1_mid,
+                            right: c1.right - 7.0,
+                            bottom: card_bot - 4.0,
+                        },
+                        gpu_brush,
+                        D2D1_DRAW_TEXT_OPTIONS_CLIP,
+                        DWRITE_MEASURING_MODE_NATURAL,
+                    );
 
                     // Card 2: RAM % + Mini Progress Bar (56px)
-                    let c2 = D2D_RECT_F { left: c1.right + card_gap, top: card_top, right: c1.right + card_gap + 56.0, bottom: card_bot };
+                    let c2 = D2D_RECT_F {
+                        left: c1.right + card_gap,
+                        top: card_top,
+                        right: c1.right + card_gap + 56.0,
+                        bottom: card_bot,
+                    };
                     draw_card_shell(c2);
                     let lbl_ram: Vec<u16> = "RAM".encode_utf16().collect();
-                    let val_ram: Vec<u16> = format!("{}%", v.ram_load_percent).encode_utf16().collect();
-                    self.d2d_ctx.DrawText(&lbl_ram, &self.vitals_label_center_fmt, &D2D_RECT_F { left: c2.left, top: card_top + 4.0, right: c2.right, bottom: card_top + 17.0 }, &self.muted_brush, D2D1_DRAW_TEXT_OPTIONS_CLIP, DWRITE_MEASURING_MODE_NATURAL);
-                    self.d2d_ctx.DrawText(&val_ram, &self.vitals_val_center_fmt, &D2D_RECT_F { left: c2.left, top: card_top + 15.0, right: c2.right, bottom: card_bot - 10.0 }, ram_brush, D2D1_DRAW_TEXT_OPTIONS_CLIP, DWRITE_MEASURING_MODE_NATURAL);
-                    let track_r = D2D_RECT_F { left: c2.left + 8.0, top: card_bot - 8.5, right: c2.right - 8.0, bottom: card_bot - 4.5 };
-                    self.d2d_ctx.FillRoundedRectangle(&D2D1_ROUNDED_RECT { rect: track_r, radiusX: 2.0, radiusY: 2.0 }, &self.vitals_track_brush);
+                    let val_ram: Vec<u16> =
+                        format!("{}%", v.ram_load_percent).encode_utf16().collect();
+                    self.d2d_ctx.DrawText(
+                        &lbl_ram,
+                        &self.vitals_label_center_fmt,
+                        &D2D_RECT_F {
+                            left: c2.left,
+                            top: card_top + 4.0,
+                            right: c2.right,
+                            bottom: card_top + 17.0,
+                        },
+                        &self.muted_brush,
+                        D2D1_DRAW_TEXT_OPTIONS_CLIP,
+                        DWRITE_MEASURING_MODE_NATURAL,
+                    );
+                    self.d2d_ctx.DrawText(
+                        &val_ram,
+                        &self.vitals_val_center_fmt,
+                        &D2D_RECT_F {
+                            left: c2.left,
+                            top: card_top + 15.0,
+                            right: c2.right,
+                            bottom: card_bot - 10.0,
+                        },
+                        ram_brush,
+                        D2D1_DRAW_TEXT_OPTIONS_CLIP,
+                        DWRITE_MEASURING_MODE_NATURAL,
+                    );
+                    let track_r = D2D_RECT_F {
+                        left: c2.left + 8.0,
+                        top: card_bot - 8.5,
+                        right: c2.right - 8.0,
+                        bottom: card_bot - 4.5,
+                    };
+                    self.d2d_ctx.FillRoundedRectangle(
+                        &D2D1_ROUNDED_RECT {
+                            rect: track_r,
+                            radiusX: 2.0,
+                            radiusY: 2.0,
+                        },
+                        &self.vitals_track_brush,
+                    );
                     let ram_frac = (v.ram_load_percent as f32 / 100.0).clamp(0.05, 1.0);
-                    let fill_r = D2D_RECT_F { left: track_r.left, top: track_r.top, right: track_r.left + (track_r.right - track_r.left) * ram_frac, bottom: track_r.bottom };
-                    self.d2d_ctx.FillRoundedRectangle(&D2D1_ROUNDED_RECT { rect: fill_r, radiusX: 2.0, radiusY: 2.0 }, ram_brush);
+                    let fill_r = D2D_RECT_F {
+                        left: track_r.left,
+                        top: track_r.top,
+                        right: track_r.left + (track_r.right - track_r.left) * ram_frac,
+                        bottom: track_r.bottom,
+                    };
+                    self.d2d_ctx.FillRoundedRectangle(
+                        &D2D1_ROUNDED_RECT {
+                            rect: fill_r,
+                            radiusX: 2.0,
+                            radiusY: 2.0,
+                        },
+                        ram_brush,
+                    );
 
                     // Card 3: Disk I/O MB/s (58px)
-                    let c3 = D2D_RECT_F { left: c2.right + card_gap, top: card_top, right: c2.right + card_gap + 58.0, bottom: card_bot };
+                    let c3 = D2D_RECT_F {
+                        left: c2.right + card_gap,
+                        top: card_top,
+                        right: c2.right + card_gap + 58.0,
+                        bottom: card_bot,
+                    };
                     draw_card_shell(c3);
                     let lbl_disk: Vec<u16> = "DISK".encode_utf16().collect();
                     let val_disk: Vec<u16> = if io_mbs >= 100.0 {
@@ -1248,21 +1525,112 @@ impl DockWindow {
                     .encode_utf16()
                     .collect();
                     let unit_disk: Vec<u16> = "MB/s".encode_utf16().collect();
-                    self.d2d_ctx.DrawText(&lbl_disk, &self.vitals_label_center_fmt, &D2D_RECT_F { left: c3.left, top: card_top + 4.0, right: c3.right, bottom: card_top + 17.0 }, &self.muted_brush, D2D1_DRAW_TEXT_OPTIONS_CLIP, DWRITE_MEASURING_MODE_NATURAL);
-                    self.d2d_ctx.DrawText(&val_disk, &self.vitals_val_center_fmt, &D2D_RECT_F { left: c3.left, top: card_top + 15.0, right: c3.right, bottom: card_bot - 12.0 }, io_brush, D2D1_DRAW_TEXT_OPTIONS_CLIP, DWRITE_MEASURING_MODE_NATURAL);
-                    self.d2d_ctx.DrawText(&unit_disk, &self.vitals_label_center_fmt, &D2D_RECT_F { left: c3.left, top: card_bot - 14.0, right: c3.right, bottom: card_bot - 3.0 }, &self.muted_brush, D2D1_DRAW_TEXT_OPTIONS_CLIP, DWRITE_MEASURING_MODE_NATURAL);
+                    self.d2d_ctx.DrawText(
+                        &lbl_disk,
+                        &self.vitals_label_center_fmt,
+                        &D2D_RECT_F {
+                            left: c3.left,
+                            top: card_top + 4.0,
+                            right: c3.right,
+                            bottom: card_top + 17.0,
+                        },
+                        &self.muted_brush,
+                        D2D1_DRAW_TEXT_OPTIONS_CLIP,
+                        DWRITE_MEASURING_MODE_NATURAL,
+                    );
+                    self.d2d_ctx.DrawText(
+                        &val_disk,
+                        &self.vitals_val_center_fmt,
+                        &D2D_RECT_F {
+                            left: c3.left,
+                            top: card_top + 15.0,
+                            right: c3.right,
+                            bottom: card_bot - 12.0,
+                        },
+                        io_brush,
+                        D2D1_DRAW_TEXT_OPTIONS_CLIP,
+                        DWRITE_MEASURING_MODE_NATURAL,
+                    );
+                    self.d2d_ctx.DrawText(
+                        &unit_disk,
+                        &self.vitals_label_center_fmt,
+                        &D2D_RECT_F {
+                            left: c3.left,
+                            top: card_bot - 14.0,
+                            right: c3.right,
+                            bottom: card_bot - 3.0,
+                        },
+                        &self.muted_brush,
+                        D2D1_DRAW_TEXT_OPTIONS_CLIP,
+                        DWRITE_MEASURING_MODE_NATURAL,
+                    );
 
                     // Card 4: Network ↓ / ↑ Mbps (61px)
-                    let c4 = D2D_RECT_F { left: c3.right + card_gap, top: card_top, right: vr.right, bottom: card_bot };
+                    let c4 = D2D_RECT_F {
+                        left: c3.right + card_gap,
+                        top: card_top,
+                        right: vr.right,
+                        bottom: card_bot,
+                    };
                     draw_card_shell(c4);
                     let lbl_dn: Vec<u16> = "↓".encode_utf16().collect();
-                    let val_dn: Vec<u16> = format!("{:.1}M", v.net_down_mbps).encode_utf16().collect();
+                    let val_dn: Vec<u16> =
+                        format!("{:.1}M", v.net_down_mbps).encode_utf16().collect();
                     let lbl_up: Vec<u16> = "↑".encode_utf16().collect();
-                    let val_up: Vec<u16> = format!("{:.1}M", v.net_up_mbps).encode_utf16().collect();
-                    self.d2d_ctx.DrawText(&lbl_dn, &self.vitals_label_fmt, &D2D_RECT_F { left: c4.left + 6.0, top: card_top + 4.0, right: c4.left + 18.0, bottom: c1_mid }, &self.green_brush, D2D1_DRAW_TEXT_OPTIONS_CLIP, DWRITE_MEASURING_MODE_NATURAL);
-                    self.d2d_ctx.DrawText(&val_dn, &self.vitals_val_right_fmt, &D2D_RECT_F { left: c4.left + 16.0, top: card_top + 4.0, right: c4.right - 6.0, bottom: c1_mid }, down_brush, D2D1_DRAW_TEXT_OPTIONS_CLIP, DWRITE_MEASURING_MODE_NATURAL);
-                    self.d2d_ctx.DrawText(&lbl_up, &self.vitals_label_fmt, &D2D_RECT_F { left: c4.left + 6.0, top: c1_mid, right: c4.left + 18.0, bottom: card_bot - 4.0 }, &self.accent_brush, D2D1_DRAW_TEXT_OPTIONS_CLIP, DWRITE_MEASURING_MODE_NATURAL);
-                    self.d2d_ctx.DrawText(&val_up, &self.vitals_val_right_fmt, &D2D_RECT_F { left: c4.left + 16.0, top: c1_mid, right: c4.right - 6.0, bottom: card_bot - 4.0 }, up_brush, D2D1_DRAW_TEXT_OPTIONS_CLIP, DWRITE_MEASURING_MODE_NATURAL);
+                    let val_up: Vec<u16> =
+                        format!("{:.1}M", v.net_up_mbps).encode_utf16().collect();
+                    self.d2d_ctx.DrawText(
+                        &lbl_dn,
+                        &self.vitals_label_fmt,
+                        &D2D_RECT_F {
+                            left: c4.left + 6.0,
+                            top: card_top + 4.0,
+                            right: c4.left + 18.0,
+                            bottom: c1_mid,
+                        },
+                        &self.green_brush,
+                        D2D1_DRAW_TEXT_OPTIONS_CLIP,
+                        DWRITE_MEASURING_MODE_NATURAL,
+                    );
+                    self.d2d_ctx.DrawText(
+                        &val_dn,
+                        &self.vitals_val_right_fmt,
+                        &D2D_RECT_F {
+                            left: c4.left + 16.0,
+                            top: card_top + 4.0,
+                            right: c4.right - 6.0,
+                            bottom: c1_mid,
+                        },
+                        down_brush,
+                        D2D1_DRAW_TEXT_OPTIONS_CLIP,
+                        DWRITE_MEASURING_MODE_NATURAL,
+                    );
+                    self.d2d_ctx.DrawText(
+                        &lbl_up,
+                        &self.vitals_label_fmt,
+                        &D2D_RECT_F {
+                            left: c4.left + 6.0,
+                            top: c1_mid,
+                            right: c4.left + 18.0,
+                            bottom: card_bot - 4.0,
+                        },
+                        &self.accent_brush,
+                        D2D1_DRAW_TEXT_OPTIONS_CLIP,
+                        DWRITE_MEASURING_MODE_NATURAL,
+                    );
+                    self.d2d_ctx.DrawText(
+                        &val_up,
+                        &self.vitals_val_right_fmt,
+                        &D2D_RECT_F {
+                            left: c4.left + 16.0,
+                            top: c1_mid,
+                            right: c4.right - 6.0,
+                            bottom: card_bot - 4.0,
+                        },
+                        up_brush,
+                        D2D1_DRAW_TEXT_OPTIONS_CLIP,
+                        DWRITE_MEASURING_MODE_NATURAL,
+                    );
 
                     if self.vitals_hovered && self.drag_pinned_idx.is_none() {
                         let tip_text = format!(
@@ -1279,7 +1647,8 @@ impl DockWindow {
                         );
                         let cx = (vr.left + vr.right) * 0.5;
                         let tip_w = 500.0_f32.min(self.win_w as f32 - 16.0);
-                        let tip_left = (cx - tip_w * 0.5).clamp(8.0, self.win_w as f32 - tip_w - 8.0);
+                        let tip_left =
+                            (cx - tip_w * 0.5).clamp(8.0, self.win_w as f32 - tip_w - 8.0);
                         let tip_box = D2D1_ROUNDED_RECT {
                             rect: D2D_RECT_F {
                                 left: tip_left,
@@ -1290,8 +1659,10 @@ impl DockWindow {
                             radiusX: 8.0,
                             radiusY: 8.0,
                         };
-                        self.d2d_ctx.FillRoundedRectangle(&tip_box, &self.tooltip_bg_brush);
-                        self.d2d_ctx.DrawRoundedRectangle(&tip_box, &self.rim_brush, 1.0, None);
+                        self.d2d_ctx
+                            .FillRoundedRectangle(&tip_box, &self.tooltip_bg_brush);
+                        self.d2d_ctx
+                            .DrawRoundedRectangle(&tip_box, &self.rim_brush, 1.0, None);
                         let wide: Vec<u16> = tip_text.encode_utf16().collect();
                         self.d2d_ctx.DrawText(
                             &wide,
@@ -1322,7 +1693,11 @@ impl DockWindow {
         unsafe {
             let mask = (WS_EX_LAYERED.0 | WS_EX_TRANSPARENT.0) as i32;
             let cur = GetWindowLongW(self.hwnd, GWL_EXSTYLE);
-            let next = if click_through { cur | mask } else { cur & !mask };
+            let next = if click_through {
+                cur | mask
+            } else {
+                cur & !mask
+            };
             let _ = SetWindowLongW(self.hwnd, GWL_EXSTYLE, next);
             let _ = SetWindowPos(
                 self.hwnd,
@@ -1444,429 +1819,190 @@ unsafe extern "system" fn dock_wnd_proc(
     msg: u32,
     wparam: WPARAM,
     lparam: LPARAM,
-) -> LRESULT { unsafe {
-    if msg == WM_LBUTTONDOWN {
-        let x = (lparam.0 & 0xFFFF) as i16 as i32;
-        DOCK_DOWN_X.store(x, Ordering::SeqCst);
-        DOCK_CUR_X.store(x, Ordering::SeqCst);
-        DOCK_DRAGGING.store(false, Ordering::SeqCst);
-        DOCK_LBUTTON_DOWN.store(true, Ordering::SeqCst);
-        SetCapture(hwnd);
-        return LRESULT(0);
-    }
-    if msg == WM_MOUSEMOVE {
-        if DOCK_LBUTTON_DOWN.load(Ordering::SeqCst) {
+) -> LRESULT {
+    unsafe {
+        if msg == WM_LBUTTONDOWN {
             let x = (lparam.0 & 0xFFFF) as i16 as i32;
+            DOCK_DOWN_X.store(x, Ordering::SeqCst);
             DOCK_CUR_X.store(x, Ordering::SeqCst);
-            if (x - DOCK_DOWN_X.load(Ordering::SeqCst)).abs() >= 8 {
-                DOCK_DRAGGING.store(true, Ordering::SeqCst);
-            }
+            DOCK_DRAGGING.store(false, Ordering::SeqCst);
+            DOCK_LBUTTON_DOWN.store(true, Ordering::SeqCst);
+            SetCapture(hwnd);
             return LRESULT(0);
         }
-    }
-    if msg == WM_LBUTTONUP {
-        if DOCK_LBUTTON_DOWN.swap(false, Ordering::SeqCst) {
-            let _ = ReleaseCapture();
-            let x = (lparam.0 & 0xFFFF) as i16 as i32;
-            DOCK_CUR_X.store(x, Ordering::SeqCst);
-            if DOCK_DRAGGING.swap(false, Ordering::SeqCst) {
+        if msg == WM_MOUSEMOVE {
+            if DOCK_LBUTTON_DOWN.load(Ordering::SeqCst) {
+                let x = (lparam.0 & 0xFFFF) as i16 as i32;
+                DOCK_CUR_X.store(x, Ordering::SeqCst);
+                if (x - DOCK_DOWN_X.load(Ordering::SeqCst)).abs() >= 8 {
+                    DOCK_DRAGGING.store(true, Ordering::SeqCst);
+                }
+                return LRESULT(0);
+            }
+        }
+        if msg == WM_LBUTTONUP {
+            if DOCK_LBUTTON_DOWN.swap(false, Ordering::SeqCst) {
+                let _ = ReleaseCapture();
+                let x = (lparam.0 & 0xFFFF) as i16 as i32;
+                DOCK_CUR_X.store(x, Ordering::SeqCst);
+                if DOCK_DRAGGING.swap(false, Ordering::SeqCst) {
+                    DOCK_DRAG_ENDED.store(true, Ordering::SeqCst);
+                } else {
+                    DOCK_CLICK_X.store(x, Ordering::SeqCst);
+                    DOCK_CLICK_PENDING.store(true, Ordering::SeqCst);
+                }
+                return LRESULT(0);
+            }
+        }
+        if msg == WM_CAPTURECHANGED {
+            if DOCK_LBUTTON_DOWN.swap(false, Ordering::SeqCst)
+                && DOCK_DRAGGING.swap(false, Ordering::SeqCst)
+            {
                 DOCK_DRAG_ENDED.store(true, Ordering::SeqCst);
-            } else {
-                DOCK_CLICK_X.store(x, Ordering::SeqCst);
-                DOCK_CLICK_PENDING.store(true, Ordering::SeqCst);
             }
             return LRESULT(0);
         }
-    }
-    if msg == WM_CAPTURECHANGED {
-        if DOCK_LBUTTON_DOWN.swap(false, Ordering::SeqCst) && DOCK_DRAGGING.swap(false, Ordering::SeqCst) {
-            DOCK_DRAG_ENDED.store(true, Ordering::SeqCst);
+        if msg == WM_RBUTTONUP {
+            let x = (lparam.0 & 0xFFFF) as i16 as i32;
+            DOCK_RCLICK_X.store(x, Ordering::SeqCst);
+            DOCK_RCLICK_PENDING.store(true, Ordering::SeqCst);
+            return LRESULT(0);
         }
-        return LRESULT(0);
+        DefWindowProcW(hwnd, msg, wparam, lparam)
     }
-    if msg == WM_RBUTTONUP {
-        let x = (lparam.0 & 0xFFFF) as i16 as i32;
-        DOCK_RCLICK_X.store(x, Ordering::SeqCst);
-        DOCK_RCLICK_PENDING.store(true, Ordering::SeqCst);
-        return LRESULT(0);
-    }
-    DefWindowProcW(hwnd, msg, wparam, lparam)
-}}
+}
 
-unsafe extern "system" fn enum_open_windows_proc(hwnd: HWND, lparam: LPARAM) -> BOOL { unsafe {
-    if !IsWindowVisible(hwnd).as_bool() {
-        return BOOL(1);
-    }
-
-    // Skip owned dialogs & tool windows (unless explicitly flagged WS_EX_APPWINDOW)
-    let ex_style = GetWindowLongW(hwnd, GWL_EXSTYLE);
-    let is_tool = (ex_style & (WS_EX_TOOLWINDOW.0 as i32)) != 0;
-    let is_app = (ex_style & (WS_EX_APPWINDOW.0 as i32)) != 0;
-    if is_tool && !is_app {
-        return BOOL(1);
-    }
-    let has_owner = GetWindow(hwnd, GW_OWNER)
-        .map(|o| !o.0.is_null())
-        .unwrap_or(false);
-    if has_owner && !is_app {
-        return BOOL(1);
-    }
-
-    // Skip cloaked Windows 11 UWP apps & windows on other Virtual Desktops
-    let mut cloaked: u32 = 0;
-    let _ = DwmGetWindowAttribute(
-        hwnd,
-        DWMWA_CLOAKED,
-        &mut cloaked as *mut _ as *mut c_void,
-        std::mem::size_of::<u32>() as u32,
-    );
-    if cloaked != 0 {
-        return BOOL(1);
-    }
-
-    let mut title_buf = [0u16; 128];
-    let title_len = GetWindowTextW(hwnd, &mut title_buf);
-    if title_len <= 0 {
-        return BOOL(1);
-    }
-    let title = String::from_utf16_lossy(&title_buf[..title_len as usize]);
-
-    let mut class_buf = [0u16; 96];
-    let class_len = GetClassNameW(hwnd, &mut class_buf);
-    if class_len > 0 {
-        let cls = String::from_utf16_lossy(&class_buf[..class_len as usize]);
-        if matches!(
-            cls.as_str(),
-            "Progman"
-                | "WorkerW"
-                | "Shell_TrayWnd"
-                | "Shell_SecondaryTrayWnd"
-                | "Windows.UI.Core.CoreWindow"
-                | "VeloNotchHostClass"
-                | "VeloDockHostClass"
-                | "VeloNotchLyricsOverlayClass"
-                | "VeloNotchWidgetCardClass"
-                | "VeloNotchWallpaperClass"
-                | "VeloNotchSpotlightClass"
-                | "VeloNotchExitButtonClass"
-                | "VeloNotchToastClass"
-                | "VeloNotchSettingsClass"
-        ) {
+unsafe extern "system" fn enum_open_windows_proc(hwnd: HWND, lparam: LPARAM) -> BOOL {
+    unsafe {
+        if !IsWindowVisible(hwnd).as_bool() {
             return BOOL(1);
         }
-    }
 
-    let list = &mut *(lparam.0 as *mut Vec<(HWND, String)>);
-    list.push((hwnd, title));
-    BOOL(1)
-}}
-
-unsafe fn resolve_app_identity(hwnd: HWND) -> (String, String) { unsafe {
-    let (real_pid, _) = resolve_real_window_pid(hwnd);
-    if let Some(aumid) = query_pid_aumid(real_pid) {
-        if !aumid.to_ascii_lowercase().contains("applicationframehost") {
-            return (
-                format!("aumid:{}", aumid.to_ascii_lowercase()),
-                format!("shell:AppsFolder\\{}", aumid),
-            );
+        // Skip owned dialogs & tool windows (unless explicitly flagged WS_EX_APPWINDOW)
+        let ex_style = GetWindowLongW(hwnd, GWL_EXSTYLE);
+        let is_tool = (ex_style & (WS_EX_TOOLWINDOW.0 as i32)) != 0;
+        let is_app = (ex_style & (WS_EX_APPWINDOW.0 as i32)) != 0;
+        if is_tool && !is_app {
+            return BOOL(1);
         }
-    }
-    if let Some(exe_w) = query_pid_exe_path(real_pid) {
-        let exe = String::from_utf16_lossy(&exe_w[..exe_w.len().saturating_sub(1)]);
-        if !exe.to_ascii_lowercase().ends_with("applicationframehost.exe") {
-            if std::path::Path::new(&exe)
-                .file_name()
-                .is_some_and(|name| name.eq_ignore_ascii_case("RustyFiles.exe"))
-            {
-                return (crate::rustyfiles::PIN_ID.to_string(), exe);
+        let has_owner = GetWindow(hwnd, GW_OWNER)
+            .map(|o| !o.0.is_null())
+            .unwrap_or(false);
+        if has_owner && !is_app {
+            return BOOL(1);
+        }
+
+        // Skip cloaked Windows 11 UWP apps & windows on other Virtual Desktops
+        let mut cloaked: u32 = 0;
+        let _ = DwmGetWindowAttribute(
+            hwnd,
+            DWMWA_CLOAKED,
+            &mut cloaked as *mut _ as *mut c_void,
+            std::mem::size_of::<u32>() as u32,
+        );
+        if cloaked != 0 {
+            return BOOL(1);
+        }
+
+        let mut title_buf = [0u16; 128];
+        let title_len = GetWindowTextW(hwnd, &mut title_buf);
+        if title_len <= 0 {
+            return BOOL(1);
+        }
+        let title = String::from_utf16_lossy(&title_buf[..title_len as usize]);
+
+        let mut class_buf = [0u16; 96];
+        let class_len = GetClassNameW(hwnd, &mut class_buf);
+        if class_len > 0 {
+            let cls = String::from_utf16_lossy(&class_buf[..class_len as usize]);
+            if matches!(
+                cls.as_str(),
+                "Progman"
+                    | "WorkerW"
+                    | "Shell_TrayWnd"
+                    | "Shell_SecondaryTrayWnd"
+                    | "Windows.UI.Core.CoreWindow"
+                    | "VeloNotchHostClass"
+                    | "VeloDockHostClass"
+                    | "VeloNotchLyricsOverlayClass"
+                    | "VeloNotchWidgetCardClass"
+                    | "VeloNotchWallpaperClass"
+                    | "VeloNotchSpotlightClass"
+                    | "VeloNotchExitButtonClass"
+                    | "VeloNotchToastClass"
+                    | "VeloNotchSettingsClass"
+            ) {
+                return BOOL(1);
             }
-            return (exe.to_ascii_lowercase(), exe);
         }
+
+        let list = &mut *(lparam.0 as *mut Vec<(HWND, String)>);
+        list.push((hwnd, title));
+        BOOL(1)
     }
-    (format!("hwnd:{}", hwnd.0 as isize), String::new())
-}}
+}
+
+unsafe fn resolve_app_identity(hwnd: HWND) -> (String, String) {
+    unsafe {
+        let (real_pid, _) = resolve_real_window_pid(hwnd);
+        if let Some(aumid) = query_pid_aumid(real_pid) {
+            if !aumid.to_ascii_lowercase().contains("applicationframehost") {
+                return (
+                    format!("aumid:{}", aumid.to_ascii_lowercase()),
+                    format!("shell:AppsFolder\\{}", aumid),
+                );
+            }
+        }
+        if let Some(exe_w) = query_pid_exe_path(real_pid) {
+            let exe = String::from_utf16_lossy(&exe_w[..exe_w.len().saturating_sub(1)]);
+            if !exe
+                .to_ascii_lowercase()
+                .ends_with("applicationframehost.exe")
+            {
+                if std::path::Path::new(&exe)
+                    .file_name()
+                    .is_some_and(|name| name.eq_ignore_ascii_case("RustyFiles.exe"))
+                {
+                    return (crate::rustyfiles::PIN_ID.to_string(), exe);
+                }
+                return (exe.to_ascii_lowercase(), exe);
+            }
+        }
+        (format!("hwnd:{}", hwnd.0 as isize), String::new())
+    }
+}
 
 unsafe fn load_pinned_target_bitmap(
     d2d_ctx: &ID2D1DeviceContext,
     target: &str,
-) -> Option<(ID2D1Bitmap1, bool)> { unsafe {
-    let resolved_target = if target == crate::rustyfiles::PIN_TARGET {
-        if let Some(shortcut) = crate::rustyfiles::start_menu_shortcut() {
-            let shortcut_path = shortcut.to_string_lossy();
-            if let Some(bitmap) = load_shell_item_bitmap(d2d_ctx, &shortcut_path) {
-                return Some((bitmap, false));
-            }
-            shortcut_path.into_owned()
-        } else {
-            String::new()
-        }
-    } else {
-        target.to_string()
-    };
-    if let Some(aumid) = resolved_target.strip_prefix("shell:AppsFolder\\") {
-        if let Some(bmp) = load_uwp_aumid_bitmap(d2d_ctx, aumid) {
-            return Some((bmp, false));
-        }
-    } else if !resolved_target.is_empty() {
-        let wide: Vec<u16> = resolved_target.encode_utf16().chain(std::iter::once(0)).collect();
-        let mut raw_hicon: *mut c_void = std::ptr::null_mut();
-        let mut icon_id: u32 = 0;
-        let extracted = PrivateExtractIconsW(
-            wide.as_ptr(),
-            0,
-            128,
-            128,
-            &mut raw_hicon,
-            &mut icon_id,
-            1,
-            0,
-        );
-        if extracted > 0 && !raw_hicon.is_null() {
-            let bmp = hicon_to_d2d_bitmap(d2d_ctx, HICON(raw_hicon));
-            DestroyIcon(raw_hicon);
-            if let Some(b) = bmp {
-                return Some((b, false));
-            }
-        }
-    }
-    let default_icon = LoadIconW(Some(HINSTANCE::default()), IDI_APPLICATION).unwrap_or_default();
-    hicon_to_d2d_bitmap(d2d_ctx, default_icon).map(|b| (b, true))
-}}
-
-unsafe fn query_pid_exe_path(pid: u32) -> Option<Vec<u16>> { unsafe {
-    if pid == 0 {
-        return None;
-    }
-    let hproc = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
-    if hproc.is_null() {
-        return None;
-    }
-    let mut buf = vec![0u16; 1024];
-    let mut len = buf.len() as u32;
-    let ok = QueryFullProcessImageNameW(hproc, 0, buf.as_mut_ptr(), &mut len);
-    CloseHandle(hproc);
-    if ok == 0 || len == 0 {
-        return None;
-    }
-    buf.truncate(len as usize);
-    buf.push(0);
-    Some(buf)
-}}
-
-unsafe fn query_pid_aumid(pid: u32) -> Option<String> { unsafe {
-    if pid == 0 {
-        return None;
-    }
-    let hproc = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
-    if hproc.is_null() {
-        return None;
-    }
-    let mut len: u32 = 260;
-    let mut buf = vec![0u16; len as usize];
-    let rc = GetApplicationUserModelId(hproc, &mut len, buf.as_mut_ptr());
-    CloseHandle(hproc);
-    if rc != 0 || len <= 1 {
-        return None;
-    }
-    let actual = (len as usize).saturating_sub(1).min(buf.len());
-    let s = String::from_utf16_lossy(&buf[..actual]);
-    if s.is_empty() { None } else { Some(s) }
-}}
-
-unsafe extern "system" fn find_hosted_pid_proc(hwnd: HWND, lparam: LPARAM) -> BOOL { unsafe {
-    let state = &mut *(lparam.0 as *mut (u32, u32));
-    let (host_pid, found_pid) = *state;
-    let mut child_pid: u32 = 0;
-    GetWindowThreadProcessId(hwnd, Some(&mut child_pid));
-    if child_pid != 0 && child_pid != host_pid && found_pid == 0 {
-        state.1 = child_pid;
-        return BOOL(0);
-    }
-    BOOL(1)
-}}
-
-unsafe fn resolve_real_window_pid(hwnd: HWND) -> (u32, bool) { unsafe {
-    let mut pid: u32 = 0;
-    GetWindowThreadProcessId(hwnd, Some(&mut pid));
-    if let Some(path) = query_pid_exe_path(pid) {
-        let lower = String::from_utf16_lossy(&path[..path.len().saturating_sub(1)]).to_lowercase();
-        if lower.ends_with("applicationframehost.exe") {
-            let mut state = (pid, 0u32);
-            let _ = EnumChildWindows(
-                Some(hwnd),
-                Some(find_hosted_pid_proc),
-                LPARAM(&mut state as *mut (u32, u32) as isize),
-            );
-            if state.1 != 0 {
-                return (state.1, true);
-            }
-            return (pid, true);
-        }
-    }
-    (pid, false)
-}}
-
-unsafe fn load_uwp_aumid_bitmap(
-    d2d_ctx: &ID2D1DeviceContext,
-    aumid: &str,
-) -> Option<ID2D1Bitmap1> { unsafe {
-    load_shell_item_bitmap(d2d_ctx, &format!("shell:AppsFolder\\{}", aumid))
-}}
-
-unsafe fn load_shell_item_bitmap(
-    d2d_ctx: &ID2D1DeviceContext,
-    parsing_name: &str,
-) -> Option<ID2D1Bitmap1> { unsafe {
-    let parsing = HSTRING::from(parsing_name);
-    let factory: IShellItemImageFactory =
-        SHCreateItemFromParsingName(PCWSTR(parsing.as_ptr()), None).ok()?;
-    let size = SIZE { cx: 128, cy: 128 };
-    let hbm = factory
-        .GetImage(size, SIIGBF_BIGGERSIZEOK)
-        .or_else(|_| factory.GetImage(size, SIIGBF_RESIZETOFIT))
-        .ok()?;
-    let bmp = hbitmap_to_d2d_bitmap(d2d_ctx, hbm);
-    let _ = DeleteObject(HGDIOBJ(hbm.0));
-    bmp
-}}
-
-unsafe fn hbitmap_to_d2d_bitmap(
-    d2d_ctx: &ID2D1DeviceContext,
-    hbm: HBITMAP,
-) -> Option<ID2D1Bitmap1> { unsafe {
-    if hbm.0.is_null() {
-        return None;
-    }
-    let mut bm = GdiBitmapHeader::default();
-    if GetObjectW(
-        hbm.0,
-        std::mem::size_of::<GdiBitmapHeader>() as i32,
-        &mut bm as *mut _ as *mut c_void,
-    ) <= 0
-    {
-        return None;
-    }
-    let w = bm.bm_width.abs();
-    let h = bm.bm_height.abs();
-    if !(16..=512).contains(&w) || !(16..=512).contains(&h) {
-        return None;
-    }
-    let mem_dc = CreateCompatibleDC(Some(HDC::default()));
-    if mem_dc.0.is_null() {
-        return None;
-    }
-    let mut bmi = BITMAPINFO {
-        bmiHeader: BITMAPINFOHEADER {
-            biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32,
-            biWidth: w,
-            biHeight: -h,
-            biPlanes: 1,
-            biBitCount: 32,
-            biCompression: 0,
-            ..Default::default()
-        },
-        ..Default::default()
-    };
-    let mut pixels = vec![0u8; (w * h * 4) as usize];
-    let lines = GetDIBits(
-        mem_dc.0,
-        hbm.0,
-        0,
-        h as u32,
-        pixels.as_mut_ptr() as *mut c_void,
-        &mut bmi,
-        DIB_RGB_COLORS.0,
-    );
-    let _ = DeleteDC(mem_dc);
-    if lines <= 0 {
-        return None;
-    }
-
-    let has_alpha = pixels.chunks_exact(4).any(|p| p[3] > 8);
-    let has_color = pixels.chunks_exact(4).any(|p| p[0] != 0 || p[1] != 0 || p[2] != 0);
-    if !has_alpha && !has_color {
-        return None;
-    }
-    if !has_alpha {
-        for px in pixels.chunks_exact_mut(4) {
-            px[3] = 255;
-        }
-    } else {
-        let needs_premul = pixels
-            .chunks_exact(4)
-            .any(|p| p[0] > p[3] || p[1] > p[3] || p[2] > p[3]);
-        if needs_premul {
-            for px in pixels.chunks_exact_mut(4) {
-                let a = px[3] as u16;
-                px[0] = ((px[0] as u16 * a + 127) / 255) as u8;
-                px[1] = ((px[1] as u16 * a + 127) / 255) as u8;
-                px[2] = ((px[2] as u16 * a + 127) / 255) as u8;
-            }
-        } else {
-            for px in pixels.chunks_exact_mut(4) {
-                if px[3] == 0 {
-                    px[0] = 0;
-                    px[1] = 0;
-                    px[2] = 0;
+) -> Option<(ID2D1Bitmap1, bool)> {
+    unsafe {
+        let resolved_target = if target == crate::rustyfiles::PIN_TARGET {
+            if let Some(shortcut) = crate::rustyfiles::start_menu_shortcut() {
+                let shortcut_path = shortcut.to_string_lossy();
+                if let Some(bitmap) = load_shell_item_bitmap(d2d_ctx, &shortcut_path) {
+                    return Some((bitmap, false));
                 }
+                shortcut_path.into_owned()
+            } else {
+                String::new()
             }
-        }
-    }
-
-    let props = D2D1_BITMAP_PROPERTIES1 {
-        pixelFormat: D2D1_PIXEL_FORMAT {
-            format: DXGI_FORMAT_B8G8R8A8_UNORM,
-            alphaMode: D2D1_ALPHA_MODE_PREMULTIPLIED,
-        },
-        bitmapOptions: D2D1_BITMAP_OPTIONS_NONE,
-        ..Default::default()
-    };
-    d2d_ctx
-        .CreateBitmap(
-            D2D_SIZE_U {
-                width: w as u32,
-                height: h as u32,
-            },
-            Some(pixels.as_ptr() as *const c_void),
-            (w * 4) as u32,
-            &props,
-        )
-        .ok()
-}}
-
-/// Extracts a genuine 128x128 HD icon from UWP/MSIX AppsFolder (fixing Windows Settings & Store apps)
-/// or from the running app's .exe resource table, falling back gracefully to WM_GETICON.
-unsafe fn load_hd_window_bitmap(
-    d2d_ctx: &ID2D1DeviceContext,
-    hwnd: HWND,
-    title: &str,
-) -> Option<(ID2D1Bitmap1, bool)> { unsafe {
-    let (real_pid, is_uwp_host) = resolve_real_window_pid(hwnd);
-
-    if let Some(aumid) = query_pid_aumid(real_pid) {
-        if !aumid.to_ascii_lowercase().contains("applicationframehost") {
-            if let Some(bmp) = load_uwp_aumid_bitmap(d2d_ctx, &aumid) {
+        } else {
+            target.to_string()
+        };
+        if let Some(aumid) = resolved_target.strip_prefix("shell:AppsFolder\\") {
+            if let Some(bmp) = load_uwp_aumid_bitmap(d2d_ctx, aumid) {
                 return Some((bmp, false));
             }
-        }
-    }
-
-    if is_uwp_host && title.eq_ignore_ascii_case("Settings") {
-        if let Some(bmp) = load_uwp_aumid_bitmap(
-            d2d_ctx,
-            "windows.immersivecontrolpanel_cw5n1h2txyewy!microsoft.windows.immersivecontrolpanel",
-        ) {
-            return Some((bmp, false));
-        }
-    }
-
-    if let Some(exe_path) = query_pid_exe_path(real_pid) {
-        let exe_lower = String::from_utf16_lossy(&exe_path[..exe_path.len().saturating_sub(1)]).to_lowercase();
-        if !exe_lower.ends_with("applicationframehost.exe") {
+        } else if !resolved_target.is_empty() {
+            let wide: Vec<u16> = resolved_target
+                .encode_utf16()
+                .chain(std::iter::once(0))
+                .collect();
             let mut raw_hicon: *mut c_void = std::ptr::null_mut();
             let mut icon_id: u32 = 0;
             let extracted = PrivateExtractIconsW(
-                exe_path.as_ptr(),
+                wide.as_ptr(),
                 0,
                 128,
                 128,
@@ -1883,226 +2019,499 @@ unsafe fn load_hd_window_bitmap(
                 }
             }
         }
+        let default_icon =
+            LoadIconW(Some(HINSTANCE::default()), IDI_APPLICATION).unwrap_or_default();
+        hicon_to_d2d_bitmap(d2d_ctx, default_icon).map(|b| (b, true))
     }
+}
 
-    if let Some(hicon) = extract_window_icon_real(hwnd) {
-        if let Some(bmp) = hicon_to_d2d_bitmap(d2d_ctx, hicon) {
-            return Some((bmp, false));
+unsafe fn query_pid_exe_path(pid: u32) -> Option<Vec<u16>> {
+    unsafe {
+        if pid == 0 {
+            return None;
         }
+        let hproc = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
+        if hproc.is_null() {
+            return None;
+        }
+        let mut buf = vec![0u16; 1024];
+        let mut len = buf.len() as u32;
+        let ok = QueryFullProcessImageNameW(hproc, 0, buf.as_mut_ptr(), &mut len);
+        CloseHandle(hproc);
+        if ok == 0 || len == 0 {
+            return None;
+        }
+        buf.truncate(len as usize);
+        buf.push(0);
+        Some(buf)
     }
+}
 
-    let default_icon = LoadIconW(Some(HINSTANCE::default()), IDI_APPLICATION).unwrap_or_default();
-    hicon_to_d2d_bitmap(d2d_ctx, default_icon).map(|b| (b, true))
-}}
-
-unsafe fn extract_window_icon_real(hwnd: HWND) -> Option<HICON> { unsafe {
-    let mut res: usize = 0;
-    let _ = SendMessageTimeoutW(
-        hwnd,
-        WM_GETICON,
-        WPARAM(ICON_BIG as usize),
-        LPARAM(0),
-        SMTO_ABORTIFHUNG,
-        35,
-        Some(&mut res),
-    );
-    if res != 0 {
-        return Some(HICON(res as *mut c_void));
+unsafe fn query_pid_aumid(pid: u32) -> Option<String> {
+    unsafe {
+        if pid == 0 {
+            return None;
+        }
+        let hproc = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
+        if hproc.is_null() {
+            return None;
+        }
+        let mut len: u32 = 260;
+        let mut buf = vec![0u16; len as usize];
+        let rc = GetApplicationUserModelId(hproc, &mut len, buf.as_mut_ptr());
+        CloseHandle(hproc);
+        if rc != 0 || len <= 1 {
+            return None;
+        }
+        let actual = (len as usize).saturating_sub(1).min(buf.len());
+        let s = String::from_utf16_lossy(&buf[..actual]);
+        if s.is_empty() { None } else { Some(s) }
     }
+}
 
-    let cls_big = GetClassLongPtrW(hwnd, GCLP_HICON);
-    if cls_big != 0 {
-        return Some(HICON(cls_big as *mut c_void));
+unsafe extern "system" fn find_hosted_pid_proc(hwnd: HWND, lparam: LPARAM) -> BOOL {
+    unsafe {
+        let state = &mut *(lparam.0 as *mut (u32, u32));
+        let (host_pid, found_pid) = *state;
+        let mut child_pid: u32 = 0;
+        GetWindowThreadProcessId(hwnd, Some(&mut child_pid));
+        if child_pid != 0 && child_pid != host_pid && found_pid == 0 {
+            state.1 = child_pid;
+            return BOOL(0);
+        }
+        BOOL(1)
     }
+}
 
-    let _ = SendMessageTimeoutW(
-        hwnd,
-        WM_GETICON,
-        WPARAM(ICON_SMALL2 as usize),
-        LPARAM(0),
-        SMTO_ABORTIFHUNG,
-        35,
-        Some(&mut res),
-    );
-    if res != 0 {
-        return Some(HICON(res as *mut c_void));
+unsafe fn resolve_real_window_pid(hwnd: HWND) -> (u32, bool) {
+    unsafe {
+        let mut pid: u32 = 0;
+        GetWindowThreadProcessId(hwnd, Some(&mut pid));
+        if let Some(path) = query_pid_exe_path(pid) {
+            let lower =
+                String::from_utf16_lossy(&path[..path.len().saturating_sub(1)]).to_lowercase();
+            if lower.ends_with("applicationframehost.exe") {
+                let mut state = (pid, 0u32);
+                let _ = EnumChildWindows(
+                    Some(hwnd),
+                    Some(find_hosted_pid_proc),
+                    LPARAM(&mut state as *mut (u32, u32) as isize),
+                );
+                if state.1 != 0 {
+                    return (state.1, true);
+                }
+                return (pid, true);
+            }
+        }
+        (pid, false)
     }
+}
 
-    let cls_sm = GetClassLongPtrW(hwnd, GCLP_HICONSM);
-    if cls_sm != 0 {
-        return Some(HICON(cls_sm as *mut c_void));
+unsafe fn load_uwp_aumid_bitmap(d2d_ctx: &ID2D1DeviceContext, aumid: &str) -> Option<ID2D1Bitmap1> {
+    unsafe { load_shell_item_bitmap(d2d_ctx, &format!("shell:AppsFolder\\{}", aumid)) }
+}
+
+unsafe fn load_shell_item_bitmap(
+    d2d_ctx: &ID2D1DeviceContext,
+    parsing_name: &str,
+) -> Option<ID2D1Bitmap1> {
+    unsafe {
+        let parsing = HSTRING::from(parsing_name);
+        let factory: IShellItemImageFactory =
+            SHCreateItemFromParsingName(PCWSTR(parsing.as_ptr()), None).ok()?;
+        let size = SIZE { cx: 128, cy: 128 };
+        let hbm = factory
+            .GetImage(size, SIIGBF_BIGGERSIZEOK)
+            .or_else(|_| factory.GetImage(size, SIIGBF_RESIZETOFIT))
+            .ok()?;
+        let bmp = hbitmap_to_d2d_bitmap(d2d_ctx, hbm);
+        let _ = DeleteObject(HGDIOBJ(hbm.0));
+        bmp
     }
+}
 
-    None
-}}
+unsafe fn hbitmap_to_d2d_bitmap(
+    d2d_ctx: &ID2D1DeviceContext,
+    hbm: HBITMAP,
+) -> Option<ID2D1Bitmap1> {
+    unsafe {
+        if hbm.0.is_null() {
+            return None;
+        }
+        let mut bm = GdiBitmapHeader::default();
+        if GetObjectW(
+            hbm.0,
+            std::mem::size_of::<GdiBitmapHeader>() as i32,
+            &mut bm as *mut _ as *mut c_void,
+        ) <= 0
+        {
+            return None;
+        }
+        let w = bm.bm_width.abs();
+        let h = bm.bm_height.abs();
+        if !(16..=512).contains(&w) || !(16..=512).contains(&h) {
+            return None;
+        }
+        let mem_dc = CreateCompatibleDC(Some(HDC::default()));
+        if mem_dc.0.is_null() {
+            return None;
+        }
+        let mut bmi = BITMAPINFO {
+            bmiHeader: BITMAPINFOHEADER {
+                biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32,
+                biWidth: w,
+                biHeight: -h,
+                biPlanes: 1,
+                biBitCount: 32,
+                biCompression: 0,
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        let mut pixels = vec![0u8; (w * h * 4) as usize];
+        let lines = GetDIBits(
+            mem_dc.0,
+            hbm.0,
+            0,
+            h as u32,
+            pixels.as_mut_ptr() as *mut c_void,
+            &mut bmi,
+            DIB_RGB_COLORS.0,
+        );
+        let _ = DeleteDC(mem_dc);
+        if lines <= 0 {
+            return None;
+        }
+
+        let has_alpha = pixels.chunks_exact(4).any(|p| p[3] > 8);
+        let has_color = pixels
+            .chunks_exact(4)
+            .any(|p| p[0] != 0 || p[1] != 0 || p[2] != 0);
+        if !has_alpha && !has_color {
+            return None;
+        }
+        if !has_alpha {
+            for px in pixels.chunks_exact_mut(4) {
+                px[3] = 255;
+            }
+        } else {
+            let needs_premul = pixels
+                .chunks_exact(4)
+                .any(|p| p[0] > p[3] || p[1] > p[3] || p[2] > p[3]);
+            if needs_premul {
+                for px in pixels.chunks_exact_mut(4) {
+                    let a = px[3] as u16;
+                    px[0] = ((px[0] as u16 * a + 127) / 255) as u8;
+                    px[1] = ((px[1] as u16 * a + 127) / 255) as u8;
+                    px[2] = ((px[2] as u16 * a + 127) / 255) as u8;
+                }
+            } else {
+                for px in pixels.chunks_exact_mut(4) {
+                    if px[3] == 0 {
+                        px[0] = 0;
+                        px[1] = 0;
+                        px[2] = 0;
+                    }
+                }
+            }
+        }
+
+        let props = D2D1_BITMAP_PROPERTIES1 {
+            pixelFormat: D2D1_PIXEL_FORMAT {
+                format: DXGI_FORMAT_B8G8R8A8_UNORM,
+                alphaMode: D2D1_ALPHA_MODE_PREMULTIPLIED,
+            },
+            bitmapOptions: D2D1_BITMAP_OPTIONS_NONE,
+            ..Default::default()
+        };
+        d2d_ctx
+            .CreateBitmap(
+                D2D_SIZE_U {
+                    width: w as u32,
+                    height: h as u32,
+                },
+                Some(pixels.as_ptr() as *const c_void),
+                (w * 4) as u32,
+                &props,
+            )
+            .ok()
+    }
+}
+
+/// Extracts a genuine 128x128 HD icon from UWP/MSIX AppsFolder (fixing Windows Settings & Store apps)
+/// or from the running app's .exe resource table, falling back gracefully to WM_GETICON.
+unsafe fn load_hd_window_bitmap(
+    d2d_ctx: &ID2D1DeviceContext,
+    hwnd: HWND,
+    title: &str,
+) -> Option<(ID2D1Bitmap1, bool)> {
+    unsafe {
+        let (real_pid, is_uwp_host) = resolve_real_window_pid(hwnd);
+
+        if let Some(aumid) = query_pid_aumid(real_pid) {
+            if !aumid.to_ascii_lowercase().contains("applicationframehost") {
+                if let Some(bmp) = load_uwp_aumid_bitmap(d2d_ctx, &aumid) {
+                    return Some((bmp, false));
+                }
+            }
+        }
+
+        if is_uwp_host && title.eq_ignore_ascii_case("Settings") {
+            if let Some(bmp) = load_uwp_aumid_bitmap(
+                d2d_ctx,
+                "windows.immersivecontrolpanel_cw5n1h2txyewy!microsoft.windows.immersivecontrolpanel",
+            ) {
+                return Some((bmp, false));
+            }
+        }
+
+        if let Some(exe_path) = query_pid_exe_path(real_pid) {
+            let exe_lower = String::from_utf16_lossy(&exe_path[..exe_path.len().saturating_sub(1)])
+                .to_lowercase();
+            if !exe_lower.ends_with("applicationframehost.exe") {
+                let mut raw_hicon: *mut c_void = std::ptr::null_mut();
+                let mut icon_id: u32 = 0;
+                let extracted = PrivateExtractIconsW(
+                    exe_path.as_ptr(),
+                    0,
+                    128,
+                    128,
+                    &mut raw_hicon,
+                    &mut icon_id,
+                    1,
+                    0,
+                );
+                if extracted > 0 && !raw_hicon.is_null() {
+                    let bmp = hicon_to_d2d_bitmap(d2d_ctx, HICON(raw_hicon));
+                    DestroyIcon(raw_hicon);
+                    if let Some(b) = bmp {
+                        return Some((b, false));
+                    }
+                }
+            }
+        }
+
+        if let Some(hicon) = extract_window_icon_real(hwnd) {
+            if let Some(bmp) = hicon_to_d2d_bitmap(d2d_ctx, hicon) {
+                return Some((bmp, false));
+            }
+        }
+
+        let default_icon =
+            LoadIconW(Some(HINSTANCE::default()), IDI_APPLICATION).unwrap_or_default();
+        hicon_to_d2d_bitmap(d2d_ctx, default_icon).map(|b| (b, true))
+    }
+}
+
+unsafe fn extract_window_icon_real(hwnd: HWND) -> Option<HICON> {
+    unsafe {
+        let mut res: usize = 0;
+        let _ = SendMessageTimeoutW(
+            hwnd,
+            WM_GETICON,
+            WPARAM(ICON_BIG as usize),
+            LPARAM(0),
+            SMTO_ABORTIFHUNG,
+            35,
+            Some(&mut res),
+        );
+        if res != 0 {
+            return Some(HICON(res as *mut c_void));
+        }
+
+        let cls_big = GetClassLongPtrW(hwnd, GCLP_HICON);
+        if cls_big != 0 {
+            return Some(HICON(cls_big as *mut c_void));
+        }
+
+        let _ = SendMessageTimeoutW(
+            hwnd,
+            WM_GETICON,
+            WPARAM(ICON_SMALL2 as usize),
+            LPARAM(0),
+            SMTO_ABORTIFHUNG,
+            35,
+            Some(&mut res),
+        );
+        if res != 0 {
+            return Some(HICON(res as *mut c_void));
+        }
+
+        let cls_sm = GetClassLongPtrW(hwnd, GCLP_HICONSM);
+        if cls_sm != 0 {
+            return Some(HICON(cls_sm as *mut c_void));
+        }
+
+        None
+    }
+}
 
 /// Converts a Win32 HICON into a razor-sharp premultiplied BGRA Direct2D GPU bitmap at its exact
 /// native pixel resolution (reading 32-bit ARGB directly via GetDIBits to avoid GDI nearest-neighbor
 /// stretching and alpha double-premultiplication).
-unsafe fn hicon_to_d2d_bitmap(
-    d2d_ctx: &ID2D1DeviceContext,
-    hicon: HICON,
-) -> Option<ID2D1Bitmap1> { unsafe {
-    if hicon.0.is_null() {
-        return None;
-    }
+unsafe fn hicon_to_d2d_bitmap(d2d_ctx: &ID2D1DeviceContext, hicon: HICON) -> Option<ID2D1Bitmap1> {
+    unsafe {
+        if hicon.0.is_null() {
+            return None;
+        }
 
-    let mem_dc = CreateCompatibleDC(Some(HDC::default()));
-    if mem_dc.0.is_null() {
-        return None;
-    }
+        let mem_dc = CreateCompatibleDC(Some(HDC::default()));
+        if mem_dc.0.is_null() {
+            return None;
+        }
 
-    // 1. Inspect the HICON's true native bitmap size and read raw 32-bit ARGB pixels directly
-    let mut info = WinIconInfo::default();
-    let mut native_size = 48i32;
-    let mut direct_pixels: Option<Vec<u8>> = None;
+        // 1. Inspect the HICON's true native bitmap size and read raw 32-bit ARGB pixels directly
+        let mut info = WinIconInfo::default();
+        let mut native_size = 48i32;
+        let mut direct_pixels: Option<Vec<u8>> = None;
 
-    if GetIconInfo(hicon.0, &mut info) != 0 {
-        if !info.hbm_color.is_null() {
-            let mut bm = GdiBitmapHeader::default();
-            if GetObjectW(
-                info.hbm_color,
-                std::mem::size_of::<GdiBitmapHeader>() as i32,
-                &mut bm as *mut _ as *mut c_void,
-            ) > 0
-            {
-                let w = bm.bm_width.abs();
-                let h = bm.bm_height.abs();
-                if w >= 16 && h >= 16 {
-                    native_size = w.max(h).clamp(16, 256);
-                }
-                if bm.bm_bits_pixel == 32 && w == h && (16..=256).contains(&w) {
-                    let mut bmi = BITMAPINFO {
-                        bmiHeader: BITMAPINFOHEADER {
-                            biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32,
-                            biWidth: w,
-                            biHeight: -h, // Top-down BGRA
-                            biPlanes: 1,
-                            biBitCount: 32,
-                            biCompression: 0,
+        if GetIconInfo(hicon.0, &mut info) != 0 {
+            if !info.hbm_color.is_null() {
+                let mut bm = GdiBitmapHeader::default();
+                if GetObjectW(
+                    info.hbm_color,
+                    std::mem::size_of::<GdiBitmapHeader>() as i32,
+                    &mut bm as *mut _ as *mut c_void,
+                ) > 0
+                {
+                    let w = bm.bm_width.abs();
+                    let h = bm.bm_height.abs();
+                    if w >= 16 && h >= 16 {
+                        native_size = w.max(h).clamp(16, 256);
+                    }
+                    if bm.bm_bits_pixel == 32 && w == h && (16..=256).contains(&w) {
+                        let mut bmi = BITMAPINFO {
+                            bmiHeader: BITMAPINFOHEADER {
+                                biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32,
+                                biWidth: w,
+                                biHeight: -h, // Top-down BGRA
+                                biPlanes: 1,
+                                biBitCount: 32,
+                                biCompression: 0,
+                                ..Default::default()
+                            },
                             ..Default::default()
-                        },
-                        ..Default::default()
-                    };
-                    let mut buf = vec![0u8; (w * h * 4) as usize];
-                    let lines = GetDIBits(
-                        mem_dc.0,
-                        info.hbm_color,
-                        0,
-                        h as u32,
-                        buf.as_mut_ptr() as *mut c_void,
-                        &mut bmi,
-                        DIB_RGB_COLORS.0,
-                    );
-                    if lines > 0 && buf.chunks_exact(4).any(|p| p[3] != 0) {
-                        for px in buf.chunks_exact_mut(4) {
-                            let a = px[3] as u16;
-                            px[0] = ((px[0] as u16 * a + 127) / 255) as u8;
-                            px[1] = ((px[1] as u16 * a + 127) / 255) as u8;
-                            px[2] = ((px[2] as u16 * a + 127) / 255) as u8;
+                        };
+                        let mut buf = vec![0u8; (w * h * 4) as usize];
+                        let lines = GetDIBits(
+                            mem_dc.0,
+                            info.hbm_color,
+                            0,
+                            h as u32,
+                            buf.as_mut_ptr() as *mut c_void,
+                            &mut bmi,
+                            DIB_RGB_COLORS.0,
+                        );
+                        if lines > 0 && buf.chunks_exact(4).any(|p| p[3] != 0) {
+                            for px in buf.chunks_exact_mut(4) {
+                                let a = px[3] as u16;
+                                px[0] = ((px[0] as u16 * a + 127) / 255) as u8;
+                                px[1] = ((px[1] as u16 * a + 127) / 255) as u8;
+                                px[2] = ((px[2] as u16 * a + 127) / 255) as u8;
+                            }
+                            direct_pixels = Some(buf);
                         }
-                        direct_pixels = Some(buf);
                     }
                 }
             }
+            if !info.hbm_color.is_null() {
+                let _ = DeleteObject(HGDIOBJ(info.hbm_color));
+            }
+            if !info.hbm_mask.is_null() {
+                let _ = DeleteObject(HGDIOBJ(info.hbm_mask));
+            }
         }
-        if !info.hbm_color.is_null() {
-            let _ = DeleteObject(HGDIOBJ(info.hbm_color));
-        }
-        if !info.hbm_mask.is_null() {
-            let _ = DeleteObject(HGDIOBJ(info.hbm_mask));
-        }
-    }
 
-    // 2. Fallback for legacy 24-bit masked icons: render at 1:1 native_size via DrawIconEx
-    let pixels = match direct_pixels {
-        Some(buf) => buf,
-        None => {
-            let bmi = BITMAPINFO {
-                bmiHeader: BITMAPINFOHEADER {
-                    biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32,
-                    biWidth: native_size,
-                    biHeight: -native_size,
-                    biPlanes: 1,
-                    biBitCount: 32,
-                    biCompression: 0,
+        // 2. Fallback for legacy 24-bit masked icons: render at 1:1 native_size via DrawIconEx
+        let pixels = match direct_pixels {
+            Some(buf) => buf,
+            None => {
+                let bmi = BITMAPINFO {
+                    bmiHeader: BITMAPINFOHEADER {
+                        biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32,
+                        biWidth: native_size,
+                        biHeight: -native_size,
+                        biPlanes: 1,
+                        biBitCount: 32,
+                        biCompression: 0,
+                        ..Default::default()
+                    },
                     ..Default::default()
-                },
-                ..Default::default()
-            };
-            let mut bits_ptr: *mut c_void = std::ptr::null_mut();
-            let Ok(hbm) = CreateDIBSection(
-                Some(mem_dc),
-                &bmi,
-                DIB_RGB_COLORS,
-                &mut bits_ptr,
-                Some(HANDLE::default()),
-                0,
-            ) else {
-                let _ = DeleteDC(mem_dc);
-                return None;
-            };
-            if bits_ptr.is_null() {
-                let _ = DeleteObject(HGDIOBJ(hbm.0));
-                let _ = DeleteDC(mem_dc);
-                return None;
-            }
-            let byte_len = (native_size * native_size * 4) as usize;
-            std::ptr::write_bytes(bits_ptr as *mut u8, 0, byte_len);
+                };
+                let mut bits_ptr: *mut c_void = std::ptr::null_mut();
+                let Ok(hbm) = CreateDIBSection(
+                    Some(mem_dc),
+                    &bmi,
+                    DIB_RGB_COLORS,
+                    &mut bits_ptr,
+                    Some(HANDLE::default()),
+                    0,
+                ) else {
+                    let _ = DeleteDC(mem_dc);
+                    return None;
+                };
+                if bits_ptr.is_null() {
+                    let _ = DeleteObject(HGDIOBJ(hbm.0));
+                    let _ = DeleteDC(mem_dc);
+                    return None;
+                }
+                let byte_len = (native_size * native_size * 4) as usize;
+                std::ptr::write_bytes(bits_ptr as *mut u8, 0, byte_len);
 
-            let prev = SelectObject(mem_dc, HGDIOBJ(hbm.0));
-            let _ = DrawIconEx(
-                mem_dc,
-                0,
-                0,
-                hicon,
-                native_size,
-                native_size,
-                0,
-                Some(HBRUSH::default()),
-                DI_NORMAL,
-            );
-            let _ = SelectObject(mem_dc, prev);
+                let prev = SelectObject(mem_dc, HGDIOBJ(hbm.0));
+                let _ = DrawIconEx(
+                    mem_dc,
+                    0,
+                    0,
+                    hicon,
+                    native_size,
+                    native_size,
+                    0,
+                    Some(HBRUSH::default()),
+                    DI_NORMAL,
+                );
+                let _ = SelectObject(mem_dc, prev);
 
-            let raw = std::slice::from_raw_parts(bits_ptr as *const u8, byte_len);
-            let mut buf = raw.to_vec();
-            let has_alpha = buf.chunks_exact(4).any(|p| p[3] != 0);
-            if !has_alpha {
-                for px in buf.chunks_exact_mut(4) {
-                    if px[0] != 0 || px[1] != 0 || px[2] != 0 {
-                        px[3] = 255;
+                let raw = std::slice::from_raw_parts(bits_ptr as *const u8, byte_len);
+                let mut buf = raw.to_vec();
+                let has_alpha = buf.chunks_exact(4).any(|p| p[3] != 0);
+                if !has_alpha {
+                    for px in buf.chunks_exact_mut(4) {
+                        if px[0] != 0 || px[1] != 0 || px[2] != 0 {
+                            px[3] = 255;
+                        }
                     }
                 }
+                let _ = DeleteObject(HGDIOBJ(hbm.0));
+                buf
             }
-            let _ = DeleteObject(HGDIOBJ(hbm.0));
-            buf
+        };
+
+        let _ = DeleteDC(mem_dc);
+
+        if !pixels.chunks_exact(4).any(|p| p[3] > 8) {
+            return None;
         }
-    };
 
-    let _ = DeleteDC(mem_dc);
-
-    if !pixels.chunks_exact(4).any(|p| p[3] > 8) {
-        return None;
-    }
-
-    let props = D2D1_BITMAP_PROPERTIES1 {
-        pixelFormat: D2D1_PIXEL_FORMAT {
-            format: DXGI_FORMAT_B8G8R8A8_UNORM,
-            alphaMode: D2D1_ALPHA_MODE_PREMULTIPLIED,
-        },
-        bitmapOptions: D2D1_BITMAP_OPTIONS_NONE,
-        ..Default::default()
-    };
-
-    d2d_ctx
-        .CreateBitmap(
-            D2D_SIZE_U {
-                width: native_size as u32,
-                height: native_size as u32,
+        let props = D2D1_BITMAP_PROPERTIES1 {
+            pixelFormat: D2D1_PIXEL_FORMAT {
+                format: DXGI_FORMAT_B8G8R8A8_UNORM,
+                alphaMode: D2D1_ALPHA_MODE_PREMULTIPLIED,
             },
-            Some(pixels.as_ptr() as *const c_void),
-            (native_size * 4) as u32,
-            &props,
-        )
-        .ok()
-}}
+            bitmapOptions: D2D1_BITMAP_OPTIONS_NONE,
+            ..Default::default()
+        };
+
+        d2d_ctx
+            .CreateBitmap(
+                D2D_SIZE_U {
+                    width: native_size as u32,
+                    height: native_size as u32,
+                },
+                Some(pixels.as_ptr() as *const c_void),
+                (native_size * 4) as u32,
+                &props,
+            )
+            .ok()
+    }
+}

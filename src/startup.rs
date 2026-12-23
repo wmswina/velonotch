@@ -72,16 +72,7 @@ pub fn set_run_at_startup(enabled: bool) -> bool {
         let tr = format!("\"{}\"", exe.to_string_lossy());
         let ok_task = Command::new("schtasks.exe")
             .args([
-                "/Create",
-                "/TN",
-                TASK_NAME,
-                "/TR",
-                &tr,
-                "/SC",
-                "ONLOGON",
-                "/RL",
-                "HIGHEST",
-                "/F",
+                "/Create", "/TN", TASK_NAME, "/TR", &tr, "/SC", "ONLOGON", "/RL", "HIGHEST", "/F",
             ])
             .creation_flags(CREATE_NO_WINDOW)
             .output()

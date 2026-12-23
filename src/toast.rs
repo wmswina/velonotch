@@ -1,26 +1,26 @@
 use crate::gpu::GpuContext;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
-use windows::core::w;
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
-use windows::Win32::Graphics::Direct2D::Common::{D2D1_COLOR_F, D2D_RECT_F};
+use windows::Win32::Graphics::Direct2D::Common::{D2D_RECT_F, D2D1_COLOR_F};
 use windows::Win32::Graphics::Direct2D::{
-    ID2D1DeviceContext, ID2D1SolidColorBrush, D2D1_DRAW_TEXT_OPTIONS_CLIP, D2D1_ROUNDED_RECT,
+    D2D1_DRAW_TEXT_OPTIONS_CLIP, D2D1_ROUNDED_RECT, ID2D1DeviceContext, ID2D1SolidColorBrush,
 };
 use windows::Win32::Graphics::DirectComposition::{IDCompositionTarget, IDCompositionVisual};
 use windows::Win32::Graphics::DirectWrite::{
-    IDWriteTextFormat, DWRITE_FONT_STRETCH_NORMAL, DWRITE_FONT_STYLE_NORMAL,
-    DWRITE_FONT_WEIGHT_BOLD, DWRITE_FONT_WEIGHT_NORMAL, DWRITE_FONT_WEIGHT_SEMI_BOLD,
-    DWRITE_MEASURING_MODE_NATURAL, DWRITE_PARAGRAPH_ALIGNMENT_CENTER,
-    DWRITE_TEXT_ALIGNMENT_LEADING, DWRITE_TEXT_ALIGNMENT_TRAILING, DWRITE_WORD_WRAPPING_NO_WRAP,
+    DWRITE_FONT_STRETCH_NORMAL, DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_WEIGHT_BOLD,
+    DWRITE_FONT_WEIGHT_NORMAL, DWRITE_FONT_WEIGHT_SEMI_BOLD, DWRITE_MEASURING_MODE_NATURAL,
+    DWRITE_PARAGRAPH_ALIGNMENT_CENTER, DWRITE_TEXT_ALIGNMENT_LEADING,
+    DWRITE_TEXT_ALIGNMENT_TRAILING, DWRITE_WORD_WRAPPING_NO_WRAP, IDWriteTextFormat,
 };
-use windows::Win32::Graphics::Dxgi::{IDXGISwapChain1, DXGI_PRESENT};
+use windows::Win32::Graphics::Dxgi::{DXGI_PRESENT, IDXGISwapChain1};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, DefWindowProcW, GetSystemMetrics, RegisterClassExW, ShowWindow, HMENU,
-    SM_CXSCREEN, SW_HIDE, SW_SHOWNOACTIVATE, WM_LBUTTONDOWN, WNDCLASSEXW,
-    WS_EX_NOREDIRECTIONBITMAP, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
+    CreateWindowExW, DefWindowProcW, GetSystemMetrics, HMENU, RegisterClassExW, SM_CXSCREEN,
+    SW_HIDE, SW_SHOWNOACTIVATE, ShowWindow, WM_LBUTTONDOWN, WNDCLASSEXW, WS_EX_NOREDIRECTIONBITMAP,
+    WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
 };
+use windows::core::w;
 
 #[link(name = "user32")]
 unsafe extern "system" {
@@ -97,27 +97,57 @@ impl ToastWindow {
                 gpu.create_composition_surface(hwnd, TOAST_W as u32, TOAST_H as u32)?;
 
             let fill_brush = d2d_ctx.CreateSolidColorBrush(
-                &D2D1_COLOR_F { r: 0.055, g: 0.067, b: 0.098, a: 0.94 },
+                &D2D1_COLOR_F {
+                    r: 0.055,
+                    g: 0.067,
+                    b: 0.098,
+                    a: 0.94,
+                },
                 None,
             )?;
             let rim_brush = d2d_ctx.CreateSolidColorBrush(
-                &D2D1_COLOR_F { r: 1.0, g: 1.0, b: 1.0, a: 0.16 },
+                &D2D1_COLOR_F {
+                    r: 1.0,
+                    g: 1.0,
+                    b: 1.0,
+                    a: 0.16,
+                },
                 None,
             )?;
             let amber_brush = d2d_ctx.CreateSolidColorBrush(
-                &D2D1_COLOR_F { r: 0.98, g: 0.75, b: 0.14, a: 1.0 },
+                &D2D1_COLOR_F {
+                    r: 0.98,
+                    g: 0.75,
+                    b: 0.14,
+                    a: 1.0,
+                },
                 None,
             )?;
             let emerald_brush = d2d_ctx.CreateSolidColorBrush(
-                &D2D1_COLOR_F { r: 0.20, g: 0.83, b: 0.60, a: 1.0 },
+                &D2D1_COLOR_F {
+                    r: 0.20,
+                    g: 0.83,
+                    b: 0.60,
+                    a: 1.0,
+                },
                 None,
             )?;
             let text_primary = d2d_ctx.CreateSolidColorBrush(
-                &D2D1_COLOR_F { r: 0.96, g: 0.98, b: 1.0, a: 1.0 },
+                &D2D1_COLOR_F {
+                    r: 0.96,
+                    g: 0.98,
+                    b: 1.0,
+                    a: 1.0,
+                },
                 None,
             )?;
             let text_muted = d2d_ctx.CreateSolidColorBrush(
-                &D2D1_COLOR_F { r: 0.66, g: 0.72, b: 0.80, a: 1.0 },
+                &D2D1_COLOR_F {
+                    r: 0.66,
+                    g: 0.72,
+                    b: 0.80,
+                    a: 1.0,
+                },
                 None,
             )?;
 
@@ -138,8 +168,16 @@ impl ToastWindow {
             };
 
             let fmt_title = make_fmt(DWRITE_FONT_WEIGHT_BOLD, 13.0, DWRITE_TEXT_ALIGNMENT_LEADING)?;
-            let fmt_body = make_fmt(DWRITE_FONT_WEIGHT_NORMAL, 11.5, DWRITE_TEXT_ALIGNMENT_LEADING)?;
-            let fmt_hint = make_fmt(DWRITE_FONT_WEIGHT_SEMI_BOLD, 10.0, DWRITE_TEXT_ALIGNMENT_TRAILING)?;
+            let fmt_body = make_fmt(
+                DWRITE_FONT_WEIGHT_NORMAL,
+                11.5,
+                DWRITE_TEXT_ALIGNMENT_LEADING,
+            )?;
+            let fmt_hint = make_fmt(
+                DWRITE_FONT_WEIGHT_SEMI_BOLD,
+                10.0,
+                DWRITE_TEXT_ALIGNMENT_TRAILING,
+            )?;
 
             Ok(Self {
                 hwnd,
@@ -222,7 +260,8 @@ impl ToastWindow {
                 radiusY: 16.0,
             };
             self.d2d_ctx.FillRoundedRectangle(&card, &self.fill_brush);
-            self.d2d_ctx.DrawRoundedRectangle(&card, &self.rim_brush, 1.0, None);
+            self.d2d_ctx
+                .DrawRoundedRectangle(&card, &self.rim_brush, 1.0, None);
 
             // Colored left accent bar
             let bar = D2D1_ROUNDED_RECT {
@@ -298,10 +337,12 @@ unsafe extern "system" fn toast_wnd_proc(
     msg: u32,
     wparam: WPARAM,
     lparam: LPARAM,
-) -> LRESULT { unsafe {
-    if msg == WM_LBUTTONDOWN {
-        TOAST_DISMISSED.store(true, Ordering::SeqCst);
-        return LRESULT(0);
+) -> LRESULT {
+    unsafe {
+        if msg == WM_LBUTTONDOWN {
+            TOAST_DISMISSED.store(true, Ordering::SeqCst);
+            return LRESULT(0);
+        }
+        DefWindowProcW(hwnd, msg, wparam, lparam)
     }
-    DefWindowProcW(hwnd, msg, wparam, lparam)
-}}
+}

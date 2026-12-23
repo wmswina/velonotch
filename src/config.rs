@@ -11,8 +11,8 @@ run_at_startup = true
 [notch]
 resting_width_px = 224
 resting_height_px = 36
-expanded_width_px = 610
-expanded_height_px = 264
+expanded_width_px = 700
+expanded_height_px = 340
 expand_on_hover = false
 hidden_tabs = []
 backdrop_material = "obsidian_mica" # Windows 11 DWMSBT_MAINWINDOW / Acrylic fallback
@@ -143,10 +143,18 @@ pub struct DailyConfig {
     pub adhan_alerts: bool,
 }
 
-fn default_daily_city() -> String { "Kuala Lumpur".to_string() }
-fn default_daily_country() -> String { "Malaysia".to_string() }
-fn default_daily_lat() -> f64 { 3.1390 }
-fn default_daily_lon() -> f64 { 101.6869 }
+fn default_daily_city() -> String {
+    "Kuala Lumpur".to_string()
+}
+fn default_daily_country() -> String {
+    "Malaysia".to_string()
+}
+fn default_daily_lat() -> f64 {
+    3.1390
+}
+fn default_daily_lon() -> f64 {
+    101.6869
+}
 
 impl Default for DailyConfig {
     fn default() -> Self {
@@ -218,12 +226,24 @@ pub struct WidgetPositionsConfig {
     pub lyrics: [i32; 2],
 }
 
-fn default_pos_weather() -> [i32; 2] { [35, 65] }
-fn default_pos_vitals() -> [i32; 2] { [24, 248] }
-fn default_pos_calendar() -> [i32; 2] { [1040, 68] }
-fn default_pos_footprint() -> [i32; 2] { [356, 68] }
-fn default_pos_notes() -> [i32; 2] { [1052, 492] }
-fn default_pos_lyrics() -> [i32; 2] { [0, 0] }
+fn default_pos_weather() -> [i32; 2] {
+    [35, 65]
+}
+fn default_pos_vitals() -> [i32; 2] {
+    [24, 248]
+}
+fn default_pos_calendar() -> [i32; 2] {
+    [1040, 68]
+}
+fn default_pos_footprint() -> [i32; 2] {
+    [356, 68]
+}
+fn default_pos_notes() -> [i32; 2] {
+    [1052, 492]
+}
+fn default_pos_lyrics() -> [i32; 2] {
+    [0, 0]
+}
 
 impl Default for WidgetPositionsConfig {
     fn default() -> Self {
@@ -246,7 +266,9 @@ pub struct WeatherConfig {
     pub location_id: String,
 }
 
-fn default_weather_city() -> String { "Cyberjaya".to_string() }
+fn default_weather_city() -> String {
+    "Cyberjaya".to_string()
+}
 
 impl Default for WeatherConfig {
     fn default() -> Self {
@@ -426,7 +448,11 @@ impl VeloConfig {
     pub fn pinned_apps_path() -> Option<PathBuf> {
         std::env::var_os("APPDATA")
             .or_else(|| std::env::var_os("LOCALAPPDATA"))
-            .map(|dir| PathBuf::from(dir).join("VeloNotch").join("pinned_apps.json"))
+            .map(|dir| {
+                PathBuf::from(dir)
+                    .join("VeloNotch")
+                    .join("pinned_apps.json")
+            })
     }
 
     pub fn load_pinned_apps() -> Vec<PinnedAppEntry> {
@@ -492,12 +518,24 @@ impl VeloConfig {
                     .and_then(|raw| toml::from_str::<UserLayoutState>(&raw).ok())
                 {
                     let p = &mut cfg.widgets.positions;
-                    if let Some(v) = saved.positions.weather { p.weather = v; }
-                    if let Some(v) = saved.positions.system_vitals { p.system_vitals = v; }
-                    if let Some(v) = saved.positions.calendar_agenda { p.calendar_agenda = v; }
-                    if let Some(v) = saved.positions.resource_footprint { p.resource_footprint = v; }
-                    if let Some(v) = saved.positions.scratchpad_notes { p.scratchpad_notes = v; }
-                    if let Some(v) = saved.positions.lyrics { p.lyrics = v; }
+                    if let Some(v) = saved.positions.weather {
+                        p.weather = v;
+                    }
+                    if let Some(v) = saved.positions.system_vitals {
+                        p.system_vitals = v;
+                    }
+                    if let Some(v) = saved.positions.calendar_agenda {
+                        p.calendar_agenda = v;
+                    }
+                    if let Some(v) = saved.positions.resource_footprint {
+                        p.resource_footprint = v;
+                    }
+                    if let Some(v) = saved.positions.scratchpad_notes {
+                        p.scratchpad_notes = v;
+                    }
+                    if let Some(v) = saved.positions.lyrics {
+                        p.lyrics = v;
+                    }
                     if let Some(v) = saved.preferences.lyrics_always_on_top {
                         cfg.lyrics.always_on_top = v;
                     }
@@ -535,12 +573,18 @@ impl VeloConfig {
                 let p = &cfg.widgets.positions;
                 let seed = format!(
                     "[positions]\r\nweather = [{}, {}]\r\nsystem_vitals = [{}, {}]\r\ncalendar_agenda = [{}, {}]\r\nresource_footprint = [{}, {}]\r\nscratchpad_notes = [{}, {}]\r\nlyrics = [{}, {}]\r\n\r\n[preferences]\r\nlyrics_always_on_top = {}\r\nlyrics_panel_opacity = {:.2}\r\nscratchpad_always_on_top = {}\r\nscratchpad_width = {}\r\ndock_show_vitals = {}\r\nrun_at_startup = {}\r\n",
-                    p.weather[0], p.weather[1],
-                    p.system_vitals[0], p.system_vitals[1],
-                    p.calendar_agenda[0], p.calendar_agenda[1],
-                    p.resource_footprint[0], p.resource_footprint[1],
-                    p.scratchpad_notes[0], p.scratchpad_notes[1],
-                    p.lyrics[0], p.lyrics[1],
+                    p.weather[0],
+                    p.weather[1],
+                    p.system_vitals[0],
+                    p.system_vitals[1],
+                    p.calendar_agenda[0],
+                    p.calendar_agenda[1],
+                    p.resource_footprint[0],
+                    p.resource_footprint[1],
+                    p.scratchpad_notes[0],
+                    p.scratchpad_notes[1],
+                    p.lyrics[0],
+                    p.lyrics[1],
                     cfg.lyrics.always_on_top,
                     cfg.lyrics.panel_opacity.clamp(0.05, 0.90),
                     cfg.widgets.scratchpad_always_on_top,
@@ -687,7 +731,13 @@ impl VeloConfig {
 
     /// Persists [dock] auto_hide = true/false inside velonotch.toml.
     pub fn save_dock_auto_hide(auto_hide: bool) {
-        Self::save_section_kv("dock", &[("auto_hide", if auto_hide { "true" } else { "false" }.to_string())]);
+        Self::save_section_kv(
+            "dock",
+            &[(
+                "auto_hide",
+                if auto_hide { "true" } else { "false" }.to_string(),
+            )],
+        );
     }
 
     /// Persists [lyrics] always_on_top in velonotch.toml and [preferences] lyrics_always_on_top in user_state.toml.
@@ -742,7 +792,13 @@ impl VeloConfig {
 
     /// Persists [daily] adhan_alerts = true/false inside velonotch.toml.
     pub fn save_daily_alerts(enabled: bool) {
-        Self::save_section_kv("daily", &[("adhan_alerts", if enabled { "true" } else { "false" }.to_string())]);
+        Self::save_section_kv(
+            "daily",
+            &[(
+                "adhan_alerts",
+                if enabled { "true" } else { "false" }.to_string(),
+            )],
+        );
     }
 
     fn save_section_kv(section: &str, entries: &[(&str, String)]) {
@@ -849,8 +905,8 @@ impl Default for VeloConfig {
             notch: NotchConfig {
                 resting_width_px: 224,
                 resting_height_px: 36,
-                expanded_width_px: 610,
-                expanded_height_px: 264,
+                expanded_width_px: 700,
+                expanded_height_px: 340,
                 expand_on_hover: false,
                 hidden_tabs: Vec::new(),
             },

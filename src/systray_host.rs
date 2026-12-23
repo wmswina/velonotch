@@ -4,25 +4,25 @@ use std::sync::atomic::{AtomicIsize, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
-use windows::core::{w, PWSTR};
 use windows::Win32::Foundation::{CloseHandle, HINSTANCE, HWND, LPARAM, LRESULT, POINT, WPARAM};
 use windows::Win32::Graphics::Gdi::{
-    CreateCompatibleDC, CreateDIBSection, DeleteDC, DeleteObject, SelectObject, BITMAPINFO,
-    BITMAPINFOHEADER, DIB_RGB_COLORS, HBITMAP, HDC, HGDIOBJ,
+    BITMAPINFO, BITMAPINFOHEADER, CreateCompatibleDC, CreateDIBSection, DIB_RGB_COLORS, DeleteDC,
+    DeleteObject, HBITMAP, HDC, HGDIOBJ, SelectObject,
 };
 use windows::Win32::System::DataExchange::COPYDATASTRUCT;
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::System::Threading::{
-    OpenProcess, QueryFullProcessImageNameW, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION,
+    OpenProcess, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION, QueryFullProcessImageNameW,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    AllowSetForegroundWindow, CreateWindowExW, DefWindowProcW, DestroyWindow, DrawIconEx,
-    GetWindowThreadProcessId, IsWindow, PostMessageW, RegisterClassExW, RegisterWindowMessageW,
-    SendMessageTimeoutW, SendNotifyMessageW, SetForegroundWindow, SetWindowPos, DI_NORMAL, HICON,
-    HMENU, HWND_BROADCAST, HWND_TOPMOST, SMTO_ABORTIFHUNG, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE,
-    WM_CONTEXTMENU, WM_COPYDATA, WM_LBUTTONDBLCLK, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_RBUTTONDOWN,
-    WM_RBUTTONUP, WNDCLASSEXW, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_POPUP,
+    AllowSetForegroundWindow, CreateWindowExW, DI_NORMAL, DefWindowProcW, DestroyWindow,
+    DrawIconEx, GetWindowThreadProcessId, HICON, HMENU, HWND_BROADCAST, HWND_TOPMOST, IsWindow,
+    PostMessageW, RegisterClassExW, RegisterWindowMessageW, SMTO_ABORTIFHUNG, SWP_NOACTIVATE,
+    SWP_NOMOVE, SWP_NOSIZE, SendMessageTimeoutW, SendNotifyMessageW, SetForegroundWindow,
+    SetWindowPos, WM_CONTEXTMENU, WM_COPYDATA, WM_LBUTTONDBLCLK, WM_LBUTTONDOWN, WM_LBUTTONUP,
+    WM_RBUTTONDOWN, WM_RBUTTONUP, WNDCLASSEXW, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_POPUP,
 };
+use windows::core::{PWSTR, w};
 
 const SHELLTRAY_SIGNATURE: u32 = 0x3475_3423;
 const NIM_ADD: u32 = 0;
@@ -122,9 +122,7 @@ impl SysTrayHost {
         REAL_EXPLORER_TRAY.store(explorer_tray, Ordering::SeqCst);
 
         let proxy_hwnd = unsafe {
-            let hinst: HINSTANCE = GetModuleHandleW(None)
-                .map(|h| h.into())
-                .unwrap_or_default();
+            let hinst: HINSTANCE = GetModuleHandleW(None).map(|h| h.into()).unwrap_or_default();
             let class_name = w!("Shell_TrayWnd");
             let wc = WNDCLASSEXW {
                 cbSize: std::mem::size_of::<WNDCLASSEXW>() as u32,
@@ -281,16 +279,18 @@ impl Drop for SysTrayHost {
     }
 }
 
-unsafe fn send_tray_msg(item: &TrayAppItem, msg: u32, pt: POINT) { unsafe {
-    let (wparam, lparam) = if item.version >= 4 {
-        let xy = (((pt.y as i16 as u16 as u32) << 16) | (pt.x as i16 as u16 as u32)) as usize;
-        let msg_id = (((item.u_id as u16 as u32) << 16) | (msg as u16 as u32)) as isize;
-        (WPARAM(xy), LPARAM(msg_id))
-    } else {
-        (WPARAM(item.u_id as usize), LPARAM(msg as isize))
-    };
-    let _ = PostMessageW(Some(item.target_hwnd()), item.callback_msg, wparam, lparam);
-}}
+unsafe fn send_tray_msg(item: &TrayAppItem, msg: u32, pt: POINT) {
+    unsafe {
+        let (wparam, lparam) = if item.version >= 4 {
+            let xy = (((pt.y as i16 as u16 as u32) << 16) | (pt.x as i16 as u16 as u32)) as usize;
+            let msg_id = (((item.u_id as u16 as u32) << 16) | (msg as u16 as u32)) as isize;
+            (WPARAM(xy), LPARAM(msg_id))
+        } else {
+            (WPARAM(item.u_id as usize), LPARAM(msg as isize))
+        };
+        let _ = PostMessageW(Some(item.target_hwnd()), item.callback_msg, wparam, lparam);
+    }
+}
 
 fn broadcast_taskbar_created() {
     unsafe {
@@ -312,125 +312,128 @@ unsafe extern "system" fn systray_proxy_wnd_proc(
     msg: u32,
     wparam: WPARAM,
     lparam: LPARAM,
-) -> LRESULT { unsafe {
-    if msg == WM_COPYDATA && lparam.0 != 0 {
-        let cds = &*(lparam.0 as *const COPYDATASTRUCT);
-        if cds.dwData == 1 && !cds.lpData.is_null() && cds.cbData >= 32 {
-            let bytes = std::slice::from_raw_parts(cds.lpData as *const u8, cds.cbData as usize);
-            process_shell_tray_copydata(bytes);
-        }
+) -> LRESULT {
+    unsafe {
+        if msg == WM_COPYDATA && lparam.0 != 0 {
+            let cds = &*(lparam.0 as *const COPYDATASTRUCT);
+            if cds.dwData == 1 && !cds.lpData.is_null() && cds.cbData >= 32 {
+                let bytes =
+                    std::slice::from_raw_parts(cds.lpData as *const u8, cds.cbData as usize);
+                process_shell_tray_copydata(bytes);
+            }
 
-        let mut real = REAL_EXPLORER_TRAY.load(Ordering::SeqCst);
-        if real == 0 {
-            if let Some(found) = crate::taskbar::find_real_explorer_tray_hwnd() {
-                if found != hwnd {
-                    real = found.0 as isize;
-                    REAL_EXPLORER_TRAY.store(real, Ordering::SeqCst);
+            let mut real = REAL_EXPLORER_TRAY.load(Ordering::SeqCst);
+            if real == 0 {
+                if let Some(found) = crate::taskbar::find_real_explorer_tray_hwnd() {
+                    if found != hwnd {
+                        real = found.0 as isize;
+                        REAL_EXPLORER_TRAY.store(real, Ordering::SeqCst);
+                    }
                 }
             }
+            if real != 0 && real != hwnd.0 as isize {
+                let mut res: usize = 0;
+                let _ = SendMessageTimeoutW(
+                    HWND(real as *mut c_void),
+                    WM_COPYDATA,
+                    wparam,
+                    lparam,
+                    SMTO_ABORTIFHUNG,
+                    100,
+                    Some(&mut res),
+                );
+                return LRESULT(res as isize);
+            }
+            return LRESULT(1);
         }
-        if real != 0 && real != hwnd.0 as isize {
-            let mut res: usize = 0;
-            let _ = SendMessageTimeoutW(
-                HWND(real as *mut c_void),
-                WM_COPYDATA,
-                wparam,
-                lparam,
-                SMTO_ABORTIFHUNG,
-                100,
-                Some(&mut res),
-            );
-            return LRESULT(res as isize);
+
+        DefWindowProcW(hwnd, msg, wparam, lparam)
+    }
+}
+
+unsafe fn process_shell_tray_copydata(buf: &[u8]) {
+    unsafe {
+        if buf.len() < 36 || read_u32_le(buf, 0) != SHELLTRAY_SIGNATURE {
+            return;
         }
-        return LRESULT(1);
-    }
 
-    DefWindowProcW(hwnd, msg, wparam, lparam)
-}}
+        let dw_message = read_u32_le(buf, 4);
+        let nid = &buf[8..];
+        if nid.len() < 24 {
+            return;
+        }
 
-unsafe fn process_shell_tray_copydata(buf: &[u8]) { unsafe {
-    if buf.len() < 36 || read_u32_le(buf, 0) != SHELLTRAY_SIGNATURE {
-        return;
-    }
+        // In cross-process Shell_NotifyIconW WM_COPYDATA packets, HWND and HICON are 32-bit sign-extended handles
+        // starting right after cbSize (offset 0) inside NOTIFYICONDATA32W.
+        let raw_hwnd = read_u32_le(nid, 4);
+        let target_hwnd = HWND((raw_hwnd as i32) as isize as *mut c_void);
+        if target_hwnd.0.is_null()
+            || target_hwnd.0 as isize == SELF_MAIN_HWND.load(Ordering::SeqCst)
+        {
+            return;
+        }
 
-    let dw_message = read_u32_le(buf, 4);
-    let nid = &buf[8..];
-    if nid.len() < 24 {
-        return;
-    }
+        let u_id = read_u32_le(nid, 8);
+        let u_flags = read_u32_le(nid, 12);
+        let callback_msg = read_u32_le(nid, 16);
+        let raw_hicon = read_u32_le(nid, 20);
+        let hicon = HICON((raw_hicon as i32) as isize as *mut c_void);
 
-    // In cross-process Shell_NotifyIconW WM_COPYDATA packets, HWND and HICON are 32-bit sign-extended handles
-    // starting right after cbSize (offset 0) inside NOTIFYICONDATA32W.
-    let raw_hwnd = read_u32_le(nid, 4);
-    let target_hwnd = HWND((raw_hwnd as i32) as isize as *mut c_void);
-    if target_hwnd.0.is_null() || target_hwnd.0 as isize == SELF_MAIN_HWND.load(Ordering::SeqCst) {
-        return;
-    }
+        let key = (target_hwnd.0 as isize, u_id);
 
-    let u_id = read_u32_le(nid, 8);
-    let u_flags = read_u32_le(nid, 12);
-    let callback_msg = read_u32_le(nid, 16);
-    let raw_hicon = read_u32_le(nid, 20);
-    let hicon = HICON((raw_hicon as i32) as isize as *mut c_void);
+        if dw_message == NIM_DELETE {
+            if let Ok(mut guard) = tray_store().lock() {
+                guard.retain(|it| it.key != key);
+            }
+            return;
+        }
 
-    let key = (target_hwnd.0 as isize, u_id);
+        let tip_update = if (u_flags & NIF_TIP) != 0 && nid.len() >= 24 + 128 {
+            let max_chars = if nid.len() >= 24 + 256 { 128 } else { 64 };
+            Some(read_utf16_z(&nid[24..24 + max_chars * 2]))
+        } else {
+            None
+        };
 
-    if dw_message == NIM_DELETE {
+        let state_update = if (u_flags & NIF_STATE) != 0 && nid.len() >= 288 {
+            let dw_state = read_u32_le(nid, 280);
+            let dw_state_mask = read_u32_le(nid, 284);
+            Some((dw_state, dw_state_mask))
+        } else {
+            None
+        };
+
+        let version_update = if dw_message == NIM_SETVERSION && nid.len() >= 804 {
+            Some(read_u32_le(nid, 800))
+        } else {
+            None
+        };
+
+        let guid_update = if (u_flags & NIF_GUID) != 0 && nid.len() >= 952 {
+            let mut g = [0u8; 16];
+            g.copy_from_slice(&nid[936..952]);
+            Some(g)
+        } else {
+            None
+        };
+
+        let exe_path = query_exe_path_for_hwnd(target_hwnd);
+        let exe_name = exe_path
+            .as_deref()
+            .and_then(|p| Path::new(p).file_stem().and_then(|s| s.to_str()))
+            .unwrap_or("")
+            .to_string();
+
+        let icon_pixels = if (dw_message == NIM_ADD || dw_message == NIM_MODIFY)
+            && ((u_flags & NIF_ICON) != 0 || dw_message == NIM_ADD)
+        {
+            extract_tray_icon_pixels(hicon, exe_path.as_deref())
+        } else {
+            None
+        };
+
         if let Ok(mut guard) = tray_store().lock() {
-            guard.retain(|it| it.key != key);
-        }
-        return;
-    }
-
-    let tip_update = if (u_flags & NIF_TIP) != 0 && nid.len() >= 24 + 128 {
-        let max_chars = if nid.len() >= 24 + 256 { 128 } else { 64 };
-        Some(read_utf16_z(&nid[24..24 + max_chars * 2]))
-    } else {
-        None
-    };
-
-    let state_update = if (u_flags & NIF_STATE) != 0 && nid.len() >= 288 {
-        let dw_state = read_u32_le(nid, 280);
-        let dw_state_mask = read_u32_le(nid, 284);
-        Some((dw_state, dw_state_mask))
-    } else {
-        None
-    };
-
-    let version_update = if dw_message == NIM_SETVERSION && nid.len() >= 804 {
-        Some(read_u32_le(nid, 800))
-    } else {
-        None
-    };
-
-    let guid_update = if (u_flags & NIF_GUID) != 0 && nid.len() >= 952 {
-        let mut g = [0u8; 16];
-        g.copy_from_slice(&nid[936..952]);
-        Some(g)
-    } else {
-        None
-    };
-
-    let exe_path = query_exe_path_for_hwnd(target_hwnd);
-    let exe_name = exe_path
-        .as_deref()
-        .and_then(|p| Path::new(p).file_stem().and_then(|s| s.to_str()))
-        .unwrap_or("")
-        .to_string();
-
-    let icon_pixels = if (dw_message == NIM_ADD || dw_message == NIM_MODIFY)
-        && ((u_flags & NIF_ICON) != 0 || dw_message == NIM_ADD)
-    {
-        extract_tray_icon_pixels(hicon, exe_path.as_deref())
-    } else {
-        None
-    };
-
-    if let Ok(mut guard) = tray_store().lock() {
-        let pos = guard
-            .iter()
-            .position(|it| it.key == key)
-            .or_else(|| {
+            let pos = guard.iter().position(|it| it.key == key).or_else(|| {
                 guid_update.and_then(|g| {
                     if g != [0u8; 16] {
                         guard.iter().position(|it| it.guid == g)
@@ -440,62 +443,68 @@ unsafe fn process_shell_tray_copydata(buf: &[u8]) { unsafe {
                 })
             });
 
-        if let Some(idx) = pos {
-            let entry = &mut guard[idx];
-            entry.target_hwnd_raw = target_hwnd.0 as isize;
-            entry.key = key;
-            if (u_flags & NIF_MESSAGE) != 0 && callback_msg != 0 {
-                entry.callback_msg = callback_msg;
-            }
-            if let Some(t) = tip_update {
-                entry.tooltip = t;
-            }
-            if let Some((st, mask)) = state_update {
-                if (mask & NIS_HIDDEN) != 0 {
-                    entry.hidden = (st & NIS_HIDDEN) != 0;
+            if let Some(idx) = pos {
+                let entry = &mut guard[idx];
+                entry.target_hwnd_raw = target_hwnd.0 as isize;
+                entry.key = key;
+                if (u_flags & NIF_MESSAGE) != 0 && callback_msg != 0 {
+                    entry.callback_msg = callback_msg;
                 }
-            }
-            if let Some(v) = version_update {
-                entry.version = v;
-            }
-            if let Some(g) = guid_update {
-                if g != [0u8; 16] {
-                    entry.guid = g;
+                if let Some(t) = tip_update {
+                    entry.tooltip = t;
                 }
+                if let Some((st, mask)) = state_update {
+                    if (mask & NIS_HIDDEN) != 0 {
+                        entry.hidden = (st & NIS_HIDDEN) != 0;
+                    }
+                }
+                if let Some(v) = version_update {
+                    entry.version = v;
+                }
+                if let Some(g) = guid_update {
+                    if g != [0u8; 16] {
+                        entry.guid = g;
+                    }
+                }
+                if !exe_name.is_empty() && entry.exe_name.is_empty() {
+                    entry.exe_name = exe_name;
+                }
+                if let Some(px) = icon_pixels {
+                    entry.icon_pixels = Some(px);
+                    entry.icon_gen = ICON_GEN_SEQ.fetch_add(1, Ordering::Relaxed);
+                }
+            } else if dw_message == NIM_ADD || dw_message == NIM_MODIFY {
+                let hidden = state_update
+                    .map(|(st, mask)| (mask & NIS_HIDDEN) != 0 && (st & NIS_HIDDEN) != 0)
+                    .unwrap_or(false);
+                let final_pixels =
+                    icon_pixels.or_else(|| extract_tray_icon_pixels(hicon, exe_path.as_deref()));
+                let generation = if final_pixels.is_some() {
+                    ICON_GEN_SEQ.fetch_add(1, Ordering::Relaxed)
+                } else {
+                    0
+                };
+                guard.push(TrayAppItem {
+                    key,
+                    target_hwnd_raw: target_hwnd.0 as isize,
+                    u_id,
+                    callback_msg: if (u_flags & NIF_MESSAGE) != 0 {
+                        callback_msg
+                    } else {
+                        0
+                    },
+                    version: version_update.unwrap_or(0),
+                    guid: guid_update.unwrap_or([0u8; 16]),
+                    tooltip: tip_update.unwrap_or_default(),
+                    exe_name,
+                    hidden,
+                    icon_pixels: final_pixels,
+                    icon_gen: generation,
+                });
             }
-            if !exe_name.is_empty() && entry.exe_name.is_empty() {
-                entry.exe_name = exe_name;
-            }
-            if let Some(px) = icon_pixels {
-                entry.icon_pixels = Some(px);
-                entry.icon_gen = ICON_GEN_SEQ.fetch_add(1, Ordering::Relaxed);
-            }
-        } else if dw_message == NIM_ADD || dw_message == NIM_MODIFY {
-            let hidden = state_update
-                .map(|(st, mask)| (mask & NIS_HIDDEN) != 0 && (st & NIS_HIDDEN) != 0)
-                .unwrap_or(false);
-            let final_pixels = icon_pixels.or_else(|| extract_tray_icon_pixels(hicon, exe_path.as_deref()));
-            let generation = if final_pixels.is_some() {
-                ICON_GEN_SEQ.fetch_add(1, Ordering::Relaxed)
-            } else {
-                0
-            };
-            guard.push(TrayAppItem {
-                key,
-                target_hwnd_raw: target_hwnd.0 as isize,
-                u_id,
-                callback_msg: if (u_flags & NIF_MESSAGE) != 0 { callback_msg } else { 0 },
-                version: version_update.unwrap_or(0),
-                guid: guid_update.unwrap_or([0u8; 16]),
-                tooltip: tip_update.unwrap_or_default(),
-                exe_name,
-                hidden,
-                icon_pixels: final_pixels,
-                icon_gen: generation,
-            });
         }
     }
-}}
+}
 
 fn read_u32_le(buf: &[u8], offset: usize) -> u32 {
     u32::from_le_bytes([
@@ -518,125 +527,135 @@ fn read_utf16_z(bytes: &[u8]) -> String {
     String::from_utf16_lossy(&u16s).trim().to_string()
 }
 
-unsafe fn query_exe_path_for_hwnd(hwnd: HWND) -> Option<String> { unsafe {
-    let mut pid: u32 = 0;
-    let _ = GetWindowThreadProcessId(hwnd, Some(&mut pid));
-    if pid == 0 {
-        return None;
-    }
-    let handle = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid).ok()?;
-    let mut buf = [0u16; 320];
-    let mut len = buf.len() as u32;
-    let ok = QueryFullProcessImageNameW(
-        handle,
-        PROCESS_NAME_WIN32,
-        PWSTR(buf.as_mut_ptr()),
-        &mut len,
-    )
-    .is_ok();
-    let _ = CloseHandle(handle);
-    if !ok || len == 0 {
-        return None;
-    }
-    Some(String::from_utf16_lossy(&buf[..len as usize]))
-}}
-
-unsafe fn extract_tray_icon_pixels(hicon: HICON, exe_path: Option<&str>) -> Option<Arc<Vec<u8>>> { unsafe {
-    if !hicon.0.is_null() {
-        if let Some(px) = rasterize_hicon_32(hicon) {
-            return Some(px);
+unsafe fn query_exe_path_for_hwnd(hwnd: HWND) -> Option<String> {
+    unsafe {
+        let mut pid: u32 = 0;
+        let _ = GetWindowThreadProcessId(hwnd, Some(&mut pid));
+        if pid == 0 {
+            return None;
         }
+        let handle = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid).ok()?;
+        let mut buf = [0u16; 320];
+        let mut len = buf.len() as u32;
+        let ok = QueryFullProcessImageNameW(
+            handle,
+            PROCESS_NAME_WIN32,
+            PWSTR(buf.as_mut_ptr()),
+            &mut len,
+        )
+        .is_ok();
+        let _ = CloseHandle(handle);
+        if !ok || len == 0 {
+            return None;
+        }
+        Some(String::from_utf16_lossy(&buf[..len as usize]))
     }
-    let path = exe_path?;
-    let mut wide: Vec<u16> = path.encode_utf16().collect();
-    wide.push(0);
-    let mut extracted: *mut c_void = std::ptr::null_mut();
-    let mut icon_id: u32 = 0;
-    let count = PrivateExtractIconsW(wide.as_ptr(), 0, 32, 32, &mut extracted, &mut icon_id, 1, 0);
-    if count > 0 && !extracted.is_null() {
-        let px = rasterize_hicon_32(HICON(extracted));
-        let _ = DestroyIcon(extracted);
-        return px;
-    }
-    None
-}}
+}
 
-unsafe fn rasterize_hicon_32(hicon: HICON) -> Option<Arc<Vec<u8>>> { unsafe {
-    let size = 32i32;
-    let mem_dc = CreateCompatibleDC(Some(HDC::default()));
-    if mem_dc.0.is_null() {
-        return None;
-    }
-    let bmi = BITMAPINFO {
-        bmiHeader: BITMAPINFOHEADER {
-            biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32,
-            biWidth: size,
-            biHeight: -size,
-            biPlanes: 1,
-            biBitCount: 32,
-            biCompression: 0,
-            ..Default::default()
-        },
-        ..Default::default()
-    };
-    let mut bits_ptr: *mut c_void = std::ptr::null_mut();
-    let dib: HBITMAP = CreateDIBSection(Some(mem_dc), &bmi, DIB_RGB_COLORS, &mut bits_ptr, None, 0).ok()?;
-    if dib.0.is_null() || bits_ptr.is_null() {
-        let _ = DeleteDC(mem_dc);
-        return None;
-    }
-
-    let old = SelectObject(mem_dc, HGDIOBJ(dib.0));
-    std::ptr::write_bytes(bits_ptr as *mut u8, 0, (size * size * 4) as usize);
-    let drawn = DrawIconEx(mem_dc, 0, 0, hicon, size, size, 0, None, DI_NORMAL).is_ok();
-    let _ = SelectObject(mem_dc, old);
-
-    let mut pixels = Vec::new();
-    if drawn {
-        pixels.resize((size * size * 4) as usize, 0);
-        std::ptr::copy_nonoverlapping(bits_ptr as *const u8, pixels.as_mut_ptr(), pixels.len());
-    }
-
-    let _ = DeleteObject(HGDIOBJ(dib.0));
-    let _ = DeleteDC(mem_dc);
-
-    if !drawn || pixels.is_empty() {
-        return None;
-    }
-
-    let has_alpha = pixels.chunks_exact(4).any(|p| p[3] > 8);
-    let has_color = pixels.chunks_exact(4).any(|p| p[0] != 0 || p[1] != 0 || p[2] != 0);
-    if !has_alpha && !has_color {
-        return None;
-    }
-
-    if !has_alpha {
-        for px in pixels.chunks_exact_mut(4) {
-            if px[0] != 0 || px[1] != 0 || px[2] != 0 {
-                px[3] = 255;
+unsafe fn extract_tray_icon_pixels(hicon: HICON, exe_path: Option<&str>) -> Option<Arc<Vec<u8>>> {
+    unsafe {
+        if !hicon.0.is_null() {
+            if let Some(px) = rasterize_hicon_32(hicon) {
+                return Some(px);
             }
         }
-    } else {
-        let needs_premul = pixels
+        let path = exe_path?;
+        let mut wide: Vec<u16> = path.encode_utf16().collect();
+        wide.push(0);
+        let mut extracted: *mut c_void = std::ptr::null_mut();
+        let mut icon_id: u32 = 0;
+        let count =
+            PrivateExtractIconsW(wide.as_ptr(), 0, 32, 32, &mut extracted, &mut icon_id, 1, 0);
+        if count > 0 && !extracted.is_null() {
+            let px = rasterize_hicon_32(HICON(extracted));
+            let _ = DestroyIcon(extracted);
+            return px;
+        }
+        None
+    }
+}
+
+unsafe fn rasterize_hicon_32(hicon: HICON) -> Option<Arc<Vec<u8>>> {
+    unsafe {
+        let size = 32i32;
+        let mem_dc = CreateCompatibleDC(Some(HDC::default()));
+        if mem_dc.0.is_null() {
+            return None;
+        }
+        let bmi = BITMAPINFO {
+            bmiHeader: BITMAPINFOHEADER {
+                biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32,
+                biWidth: size,
+                biHeight: -size,
+                biPlanes: 1,
+                biBitCount: 32,
+                biCompression: 0,
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        let mut bits_ptr: *mut c_void = std::ptr::null_mut();
+        let dib: HBITMAP =
+            CreateDIBSection(Some(mem_dc), &bmi, DIB_RGB_COLORS, &mut bits_ptr, None, 0).ok()?;
+        if dib.0.is_null() || bits_ptr.is_null() {
+            let _ = DeleteDC(mem_dc);
+            return None;
+        }
+
+        let old = SelectObject(mem_dc, HGDIOBJ(dib.0));
+        std::ptr::write_bytes(bits_ptr as *mut u8, 0, (size * size * 4) as usize);
+        let drawn = DrawIconEx(mem_dc, 0, 0, hicon, size, size, 0, None, DI_NORMAL).is_ok();
+        let _ = SelectObject(mem_dc, old);
+
+        let mut pixels = Vec::new();
+        if drawn {
+            pixels.resize((size * size * 4) as usize, 0);
+            std::ptr::copy_nonoverlapping(bits_ptr as *const u8, pixels.as_mut_ptr(), pixels.len());
+        }
+
+        let _ = DeleteObject(HGDIOBJ(dib.0));
+        let _ = DeleteDC(mem_dc);
+
+        if !drawn || pixels.is_empty() {
+            return None;
+        }
+
+        let has_alpha = pixels.chunks_exact(4).any(|p| p[3] > 8);
+        let has_color = pixels
             .chunks_exact(4)
-            .any(|p| p[0] > p[3] || p[1] > p[3] || p[2] > p[3]);
-        if needs_premul {
+            .any(|p| p[0] != 0 || p[1] != 0 || p[2] != 0);
+        if !has_alpha && !has_color {
+            return None;
+        }
+
+        if !has_alpha {
             for px in pixels.chunks_exact_mut(4) {
-                let a = px[3] as u16;
-                px[0] = ((px[0] as u16 * a + 127) / 255) as u8;
-                px[1] = ((px[1] as u16 * a + 127) / 255) as u8;
-                px[2] = ((px[2] as u16 * a + 127) / 255) as u8;
+                if px[0] != 0 || px[1] != 0 || px[2] != 0 {
+                    px[3] = 255;
+                }
             }
         } else {
-            for px in pixels.chunks_exact_mut(4) {
-                if px[3] == 0 {
-                    px[0] = 0;
-                    px[1] = 0;
-                    px[2] = 0;
+            let needs_premul = pixels
+                .chunks_exact(4)
+                .any(|p| p[0] > p[3] || p[1] > p[3] || p[2] > p[3]);
+            if needs_premul {
+                for px in pixels.chunks_exact_mut(4) {
+                    let a = px[3] as u16;
+                    px[0] = ((px[0] as u16 * a + 127) / 255) as u8;
+                    px[1] = ((px[1] as u16 * a + 127) / 255) as u8;
+                    px[2] = ((px[2] as u16 * a + 127) / 255) as u8;
+                }
+            } else {
+                for px in pixels.chunks_exact_mut(4) {
+                    if px[3] == 0 {
+                        px[0] = 0;
+                        px[1] = 0;
+                        px[2] = 0;
+                    }
                 }
             }
         }
-    }
 
-    Some(Arc::new(pixels))
-}}
+        Some(Arc::new(pixels))
+    }
+}

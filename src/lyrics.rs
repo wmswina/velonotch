@@ -1,11 +1,11 @@
 use serde::Deserialize;
 use std::ffi::c_void;
-use windows::core::{w, HSTRING, PCWSTR};
 use windows::Win32::Networking::WinHttp::{
-    WinHttpCloseHandle, WinHttpConnect, WinHttpOpen, WinHttpOpenRequest, WinHttpQueryDataAvailable,
-    WinHttpReadData, WinHttpReceiveResponse, WinHttpSendRequest,
-    WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, WINHTTP_FLAG_SECURE,
+    WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, WINHTTP_FLAG_SECURE, WinHttpCloseHandle, WinHttpConnect,
+    WinHttpOpen, WinHttpOpenRequest, WinHttpQueryDataAvailable, WinHttpReadData,
+    WinHttpReceiveResponse, WinHttpSendRequest,
 };
+use windows::core::{HSTRING, PCWSTR, w};
 
 #[derive(Debug, Clone)]
 pub struct LyricLine {

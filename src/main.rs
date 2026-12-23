@@ -7,6 +7,7 @@ mod dock;
 mod dock_window;
 mod exit_button;
 mod gpu;
+mod holiday;
 mod launcher;
 mod lyrics;
 mod lyrics_window;
@@ -30,6 +31,7 @@ use config::VeloConfig;
 use dock_window::DockWindow;
 use exit_button::ExitButtonWindow;
 use gpu::GpuContext;
+use holiday::HolidayCalendar;
 use launcher::LauncherWindow;
 use lyrics_window::LyricsWindow;
 use media::{MediaCommand, SmtcController};
@@ -49,29 +51,29 @@ use tray::TrayIcon;
 use widget_windows::DesktopWidgetsManager;
 use widgets::{CountdownTimer, DailyScheduler, SystemAudio};
 
-use windows::core::w;
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, WPARAM};
 use windows::Win32::Graphics::Dwm::DwmFlush;
-use windows::Win32::System::Com::{CoInitializeEx, COINIT_APARTMENTTHREADED};
+use windows::Win32::System::Com::{COINIT_APARTMENTTHREADED, CoInitializeEx};
 use windows::Win32::System::DataExchange::AddClipboardFormatListener;
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::System::Power::SetSuspendState;
 use windows::Win32::UI::Input::KeyboardAndMouse::{
-    RegisterHotKey, ReleaseCapture, SetCapture, SetFocus, MOD_CONTROL, MOD_SHIFT, VK_BACK,
+    MOD_CONTROL, MOD_SHIFT, RegisterHotKey, ReleaseCapture, SetCapture, SetFocus, VK_BACK,
     VK_ESCAPE, VK_RETURN,
 };
 use windows::Win32::UI::Shell::DragAcceptFiles;
 use windows::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, DefWindowProcW, DispatchMessageW, GetCursorPos, GetMessageW, GetSystemMetrics,
-    GetWindowLongW, KillTimer, PeekMessageW, PostQuitMessage, RegisterClassExW, SetForegroundWindow,
-    SetTimer, SetWindowLongW, SetWindowPos, TranslateMessage, CS_DBLCLKS, GWL_EXSTYLE, HMENU, MSG,
-    PM_REMOVE, SM_CXSCREEN, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE,
-    SWP_NOZORDER, WM_ACTIVATE, WM_CAPTURECHANGED, WM_CHAR, WM_CLIPBOARDUPDATE, WM_COMMAND,
+    CS_DBLCLKS, CreateWindowExW, DefWindowProcW, DispatchMessageW, GWL_EXSTYLE, GetCursorPos,
+    GetMessageW, GetSystemMetrics, GetWindowLongW, HMENU, KillTimer, MSG, PM_REMOVE, PeekMessageW,
+    PostQuitMessage, RegisterClassExW, SM_CXSCREEN, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE,
+    SWP_NOSIZE, SWP_NOZORDER, SetForegroundWindow, SetTimer, SetWindowLongW, SetWindowPos,
+    TranslateMessage, WM_ACTIVATE, WM_CAPTURECHANGED, WM_CHAR, WM_CLIPBOARDUPDATE, WM_COMMAND,
     WM_CONTEXTMENU, WM_DESTROY, WM_DROPFILES, WM_HOTKEY, WM_KEYDOWN, WM_LBUTTONDBLCLK,
     WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_QUIT, WM_RBUTTONUP, WNDCLASSEXW,
     WS_EX_LAYERED, WS_EX_NOREDIRECTIONBITMAP, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_EX_TRANSPARENT,
     WS_POPUP, WS_VISIBLE,
 };
+use windows::core::w;
 
 const POLL_TIMER_ID: usize = 1;
 const HOTKEY_ARGUS_ID: i32 = 9104;
@@ -143,7 +145,8 @@ struct AppRuntime {
     timer: CountdownTimer,
     renderer: DCompRenderer,
     active_tab: NotchTab,
-    hidden_tabs: [bool; 6],
+    hidden_tabs: [bool; 7],
+    holidays: HolidayCalendar,
     expanded: bool,
     notch_click_through: bool,
     power_menu_open: bool,
@@ -175,6 +178,7 @@ fn main() -> windows::core::Result<()> {
 
     let config = VeloConfig::load_or_default("velonotch.toml");
     let (hwnd, notch_win_x) = create_notch_window(&config)?;
+    let holidays = HolidayCalendar::start();
 
     let _tray_icon = TrayIcon::add(hwnd);
 
@@ -236,7 +240,7 @@ fn main() -> windows::core::Result<()> {
     let media = SmtcController::connect(config.lyrics.sync_offset_ms);
     let audio = SystemAudio::connect();
 
-    let mut hidden_tabs = [false; 6];
+    let mut hidden_tabs = [false; 7];
     for raw in &config.notch.hidden_tabs {
         if let Some(tab) = NotchTab::from_key(raw) {
             if let Some(idx) = NotchTab::ALL.iter().position(|&t| t == tab) {
@@ -279,6 +283,7 @@ fn main() -> windows::core::Result<()> {
         scheduler: DailyScheduler::from_config(&config),
         timer: CountdownTimer::new(),
         renderer,
+        holidays,
         config,
         active_tab: initial_tab,
         hidden_tabs,
@@ -361,7 +366,9 @@ impl AppRuntime {
     }
 
     fn is_animating(&self) -> bool {
-        !self.notch_spring.is_settled(self.config.physics.settle_epsilon_px)
+        !self
+            .notch_spring
+            .is_settled(self.config.physics.settle_epsilon_px)
             || self.dock_window.is_animating()
             || self.renderer.is_marquee_active()
             || NOTCH_VOL_DRAGGING.load(Ordering::SeqCst)
@@ -531,7 +538,7 @@ impl AppRuntime {
                     VeloConfig::save_dock_show_vitals(next);
                 }
                 SettingsAction::ToggleNotchTab(idx) => {
-                    if idx < 6 {
+                    if idx < 7 {
                         let visible_count = self.hidden_tabs.iter().filter(|&&h| !h).count();
                         if !self.hidden_tabs[idx] && visible_count <= 1 {
                             continue;
@@ -767,6 +774,9 @@ impl AppRuntime {
                 tray::set_taskbar_mode_checked(next_mode);
                 VeloConfig::save_taskbar_mode(next_mode.as_str());
             }
+            NotchAction::OpenYearCalendar => {
+                self.desktop_widgets.toggle_year_calendar();
+            }
             NotchAction::OpenLauncher => {
                 self.power_menu_open = false;
                 self.set_tray_panel_open(false);
@@ -974,7 +984,11 @@ impl AppRuntime {
         unsafe {
             let mask = (WS_EX_LAYERED.0 | WS_EX_TRANSPARENT.0) as i32;
             let cur = GetWindowLongW(self.hwnd, GWL_EXSTYLE);
-            let next = if click_through { cur | mask } else { cur & !mask };
+            let next = if click_through {
+                cur | mask
+            } else {
+                cur & !mask
+            };
             let _ = SetWindowLongW(self.hwnd, GWL_EXSTYLE, next);
             let _ = SetWindowPos(
                 self.hwnd,
@@ -1005,7 +1019,11 @@ impl AppRuntime {
         }
 
         if let Some((title, body, is_now)) = self.scheduler.poll_prayer_notification() {
-            let kind = if is_now { ToastKind::PrayerNow } else { ToastKind::PrayerSoon };
+            let kind = if is_now {
+                ToastKind::PrayerNow
+            } else {
+                ToastKind::PrayerSoon
+            };
             self.toast.show(&title, &body, kind);
             tray::show_balloon_notification(self.hwnd, &title, &body);
         }
@@ -1021,9 +1039,14 @@ impl AppRuntime {
         }
 
         let media_snap = self.media.snapshot();
+        let holidays = self.holidays.snapshot();
+        let holiday_data_available = self.holidays.is_available();
         let notch_state = NotchRenderState {
             active_tab: self.active_tab,
             hidden_tabs: self.hidden_tabs,
+            holidays: &holidays,
+            holiday_data_available,
+            today: holiday::today_local(),
             media: &media_snap,
             scheduler: &self.scheduler,
             timer: &self.timer,
@@ -1058,8 +1081,11 @@ impl AppRuntime {
             NOTCH_VOL_BOTTOM.store(0, Ordering::SeqCst);
         }
 
-        self.desktop_widgets
-            .tick_and_render(self.dock_window.is_show_vitals())?;
+        self.desktop_widgets.tick_and_render(
+            self.dock_window.is_show_vitals(),
+            &holidays,
+            holiday_data_available,
+        )?;
         self.dock_window
             .tick_and_render(cursor, dt, self.desktop_widgets.latest_vitals())?;
         self.exit_button.tick_and_render(cursor)?;
@@ -1137,145 +1163,152 @@ fn create_notch_window(config: &VeloConfig) -> windows::core::Result<(HWND, i32)
     }
 }
 
-unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT { unsafe {
-    match msg {
-        tray::WM_TRAYICON => {
-            let event = (lparam.0 & 0xFFFF) as u32;
-            if event == WM_RBUTTONUP || event == WM_CONTEXTMENU {
-                tray::show_context_menu(hwnd);
-            }
-            LRESULT(0)
-        }
-        WM_COMMAND => {
-            let cmd = wparam.0 & 0xFFFF;
-            if tray::handle_command(cmd) {
-                return LRESULT(0);
-            }
-            DefWindowProcW(hwnd, msg, wparam, lparam)
-        }
-        WM_HOTKEY => {
-            if wparam.0 as i32 == launcher::HOTKEY_SPOTLIGHT_ID {
-                launcher::request_toggle();
-            } else if wparam.0 as i32 == launcher::HOTKEY_SCRATCHPAD_ID {
-                SCRATCHPAD_HOTKEY_REQ.store(true, Ordering::SeqCst);
-            } else if wparam.0 as i32 == HOTKEY_ARGUS_ID {
-                ArgusWindow::request_toggle();
-            }
-            LRESULT(0)
-        }
-        WM_LBUTTONDOWN => {
-            let x = (lparam.0 & 0xFFFF) as i16 as i32;
-            let y = ((lparam.0 >> 16) & 0xFFFF) as i16 as i32;
-            let vl = NOTCH_VOL_LEFT.load(Ordering::SeqCst);
-            let vr = NOTCH_VOL_RIGHT.load(Ordering::SeqCst);
-            let vt = NOTCH_VOL_TOP.load(Ordering::SeqCst);
-            let vb = NOTCH_VOL_BOTTOM.load(Ordering::SeqCst);
-            if vr > vl && x >= vl - 12 && x <= vr + 12 && y >= vt && y <= vb {
-                let _ = SetCapture(hwnd);
-                NOTCH_VOL_DRAGGING.store(true, Ordering::SeqCst);
-                NOTCH_VOL_DRAG_X.store(x, Ordering::SeqCst);
-                return LRESULT(0);
-            }
-            NOTCH_CLICK_X.store(x, Ordering::SeqCst);
-            NOTCH_CLICK_Y.store(y, Ordering::SeqCst);
-            NOTCH_CLICK_PENDING.store(true, Ordering::SeqCst);
-            LRESULT(0)
-        }
-        WM_LBUTTONDBLCLK => {
-            let x = (lparam.0 & 0xFFFF) as i16 as i32;
-            let y = ((lparam.0 >> 16) & 0xFFFF) as i16 as i32;
-            NOTCH_CLICK_X.store(x, Ordering::SeqCst);
-            NOTCH_CLICK_Y.store(y, Ordering::SeqCst);
-            NOTCH_DBLCLICK_PENDING.store(true, Ordering::SeqCst);
-            LRESULT(0)
-        }
-        WM_MOUSEWHEEL => {
-            if NOTCH_TRAY_OPEN.load(Ordering::SeqCst) {
-                let delta = ((wparam.0 >> 16) & 0xFFFF) as i16 as i32;
-                NOTCH_WHEEL_DELTA.fetch_add(delta, Ordering::SeqCst);
-                return LRESULT(0);
-            }
-            DefWindowProcW(hwnd, msg, wparam, lparam)
-        }
-        WM_MOUSEMOVE => {
-            if NOTCH_VOL_DRAGGING.load(Ordering::SeqCst) {
-                let x = (lparam.0 & 0xFFFF) as i16 as i32;
-                NOTCH_VOL_DRAG_X.store(x, Ordering::SeqCst);
-                return LRESULT(0);
-            }
-            DefWindowProcW(hwnd, msg, wparam, lparam)
-        }
-        WM_LBUTTONUP => {
-            if NOTCH_VOL_DRAGGING.swap(false, Ordering::SeqCst) {
-                let _ = ReleaseCapture();
-                return LRESULT(0);
-            }
-            DefWindowProcW(hwnd, msg, wparam, lparam)
-        }
-        WM_CAPTURECHANGED => {
-            NOTCH_VOL_DRAGGING.store(false, Ordering::SeqCst);
-            DefWindowProcW(hwnd, msg, wparam, lparam)
-        }
-        WM_CHAR => {
-            if DAILY_SEARCH_ACTIVE.load(Ordering::SeqCst) {
-                if let Some(ch) = char::from_u32(wparam.0 as u32) {
-                    if !ch.is_control() {
-                        push_notch_key(NotchKeyEvent::Char(ch));
-                    }
+unsafe extern "system" fn wnd_proc(
+    hwnd: HWND,
+    msg: u32,
+    wparam: WPARAM,
+    lparam: LPARAM,
+) -> LRESULT {
+    unsafe {
+        match msg {
+            tray::WM_TRAYICON => {
+                let event = (lparam.0 & 0xFFFF) as u32;
+                if event == WM_RBUTTONUP || event == WM_CONTEXTMENU {
+                    tray::show_context_menu(hwnd);
                 }
-                return LRESULT(0);
+                LRESULT(0)
             }
-            DefWindowProcW(hwnd, msg, wparam, lparam)
-        }
-        WM_KEYDOWN => {
-            if DAILY_SEARCH_ACTIVE.load(Ordering::SeqCst) {
-                let vk = wparam.0 as u16;
-                if vk == VK_BACK.0 {
-                    push_notch_key(NotchKeyEvent::Backspace);
-                } else if vk == VK_RETURN.0 {
-                    push_notch_key(NotchKeyEvent::Submit);
-                } else if vk == VK_ESCAPE.0 {
-                    push_notch_key(NotchKeyEvent::Cancel);
+            WM_COMMAND => {
+                let cmd = wparam.0 & 0xFFFF;
+                if tray::handle_command(cmd) {
+                    return LRESULT(0);
                 }
-                return LRESULT(0);
+                DefWindowProcW(hwnd, msg, wparam, lparam)
             }
-            DefWindowProcW(hwnd, msg, wparam, lparam)
-        }
-        WM_ACTIVATE => {
-            if DAILY_SEARCH_ACTIVE.load(Ordering::SeqCst) && (wparam.0 & 0xFFFF) == 0 {
-                push_notch_key(NotchKeyEvent::Deactivate);
+            WM_HOTKEY => {
+                if wparam.0 as i32 == launcher::HOTKEY_SPOTLIGHT_ID {
+                    launcher::request_toggle();
+                } else if wparam.0 as i32 == launcher::HOTKEY_SCRATCHPAD_ID {
+                    SCRATCHPAD_HOTKEY_REQ.store(true, Ordering::SeqCst);
+                } else if wparam.0 as i32 == HOTKEY_ARGUS_ID {
+                    ArgusWindow::request_toggle();
+                }
+                LRESULT(0)
             }
-            DefWindowProcW(hwnd, msg, wparam, lparam)
-        }
-        WM_RBUTTONUP => {
-            if NOTCH_TRAY_OPEN.load(Ordering::SeqCst) {
+            WM_LBUTTONDOWN => {
                 let x = (lparam.0 & 0xFFFF) as i16 as i32;
                 let y = ((lparam.0 >> 16) & 0xFFFF) as i16 as i32;
-                NOTCH_RCLICK_X.store(x, Ordering::SeqCst);
-                NOTCH_RCLICK_Y.store(y, Ordering::SeqCst);
-                NOTCH_RCLICK_PENDING.store(true, Ordering::SeqCst);
-            } else {
-                tray::show_context_menu(hwnd);
+                let vl = NOTCH_VOL_LEFT.load(Ordering::SeqCst);
+                let vr = NOTCH_VOL_RIGHT.load(Ordering::SeqCst);
+                let vt = NOTCH_VOL_TOP.load(Ordering::SeqCst);
+                let vb = NOTCH_VOL_BOTTOM.load(Ordering::SeqCst);
+                if vr > vl && x >= vl - 12 && x <= vr + 12 && y >= vt && y <= vb {
+                    let _ = SetCapture(hwnd);
+                    NOTCH_VOL_DRAGGING.store(true, Ordering::SeqCst);
+                    NOTCH_VOL_DRAG_X.store(x, Ordering::SeqCst);
+                    return LRESULT(0);
+                }
+                NOTCH_CLICK_X.store(x, Ordering::SeqCst);
+                NOTCH_CLICK_Y.store(y, Ordering::SeqCst);
+                NOTCH_CLICK_PENDING.store(true, Ordering::SeqCst);
+                LRESULT(0)
             }
-            LRESULT(0)
-        }
-        WM_CLIPBOARDUPDATE => {
-            if let Some(txt) = shelf::read_clipboard_text_preview() {
-                shelf::enqueue_clipboard_text(txt);
+            WM_LBUTTONDBLCLK => {
+                let x = (lparam.0 & 0xFFFF) as i16 as i32;
+                let y = ((lparam.0 >> 16) & 0xFFFF) as i16 as i32;
+                NOTCH_CLICK_X.store(x, Ordering::SeqCst);
+                NOTCH_CLICK_Y.store(y, Ordering::SeqCst);
+                NOTCH_DBLCLICK_PENDING.store(true, Ordering::SeqCst);
+                LRESULT(0)
             }
-            LRESULT(0)
+            WM_MOUSEWHEEL => {
+                if NOTCH_TRAY_OPEN.load(Ordering::SeqCst) {
+                    let delta = ((wparam.0 >> 16) & 0xFFFF) as i16 as i32;
+                    NOTCH_WHEEL_DELTA.fetch_add(delta, Ordering::SeqCst);
+                    return LRESULT(0);
+                }
+                DefWindowProcW(hwnd, msg, wparam, lparam)
+            }
+            WM_MOUSEMOVE => {
+                if NOTCH_VOL_DRAGGING.load(Ordering::SeqCst) {
+                    let x = (lparam.0 & 0xFFFF) as i16 as i32;
+                    NOTCH_VOL_DRAG_X.store(x, Ordering::SeqCst);
+                    return LRESULT(0);
+                }
+                DefWindowProcW(hwnd, msg, wparam, lparam)
+            }
+            WM_LBUTTONUP => {
+                if NOTCH_VOL_DRAGGING.swap(false, Ordering::SeqCst) {
+                    let _ = ReleaseCapture();
+                    return LRESULT(0);
+                }
+                DefWindowProcW(hwnd, msg, wparam, lparam)
+            }
+            WM_CAPTURECHANGED => {
+                NOTCH_VOL_DRAGGING.store(false, Ordering::SeqCst);
+                DefWindowProcW(hwnd, msg, wparam, lparam)
+            }
+            WM_CHAR => {
+                if DAILY_SEARCH_ACTIVE.load(Ordering::SeqCst) {
+                    if let Some(ch) = char::from_u32(wparam.0 as u32) {
+                        if !ch.is_control() {
+                            push_notch_key(NotchKeyEvent::Char(ch));
+                        }
+                    }
+                    return LRESULT(0);
+                }
+                DefWindowProcW(hwnd, msg, wparam, lparam)
+            }
+            WM_KEYDOWN => {
+                if DAILY_SEARCH_ACTIVE.load(Ordering::SeqCst) {
+                    let vk = wparam.0 as u16;
+                    if vk == VK_BACK.0 {
+                        push_notch_key(NotchKeyEvent::Backspace);
+                    } else if vk == VK_RETURN.0 {
+                        push_notch_key(NotchKeyEvent::Submit);
+                    } else if vk == VK_ESCAPE.0 {
+                        push_notch_key(NotchKeyEvent::Cancel);
+                    }
+                    return LRESULT(0);
+                }
+                DefWindowProcW(hwnd, msg, wparam, lparam)
+            }
+            WM_ACTIVATE => {
+                if DAILY_SEARCH_ACTIVE.load(Ordering::SeqCst) && (wparam.0 & 0xFFFF) == 0 {
+                    push_notch_key(NotchKeyEvent::Deactivate);
+                }
+                DefWindowProcW(hwnd, msg, wparam, lparam)
+            }
+            WM_RBUTTONUP => {
+                if NOTCH_TRAY_OPEN.load(Ordering::SeqCst) {
+                    let x = (lparam.0 & 0xFFFF) as i16 as i32;
+                    let y = ((lparam.0 >> 16) & 0xFFFF) as i16 as i32;
+                    NOTCH_RCLICK_X.store(x, Ordering::SeqCst);
+                    NOTCH_RCLICK_Y.store(y, Ordering::SeqCst);
+                    NOTCH_RCLICK_PENDING.store(true, Ordering::SeqCst);
+                } else {
+                    tray::show_context_menu(hwnd);
+                }
+                LRESULT(0)
+            }
+            WM_CLIPBOARDUPDATE => {
+                if let Some(txt) = shelf::read_clipboard_text_preview() {
+                    shelf::enqueue_clipboard_text(txt);
+                }
+                LRESULT(0)
+            }
+            WM_DROPFILES => {
+                shelf::enqueue_dropped_files(wparam.0 as isize);
+                LRESULT(0)
+            }
+            WM_DESTROY => {
+                PostQuitMessage(0);
+                LRESULT(0)
+            }
+            _ => DefWindowProcW(hwnd, msg, wparam, lparam),
         }
-        WM_DROPFILES => {
-            shelf::enqueue_dropped_files(wparam.0 as isize);
-            LRESULT(0)
-        }
-        WM_DESTROY => {
-            PostQuitMessage(0);
-            LRESULT(0)
-        }
-        _ => DefWindowProcW(hwnd, msg, wparam, lparam),
     }
-}}
+}
 
 fn execute_power_sleep() {
     unsafe {

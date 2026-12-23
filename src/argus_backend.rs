@@ -4,9 +4,9 @@ use std::ffi::c_void;
 use std::fs;
 use std::net::Ipv4Addr;
 use std::path::PathBuf;
-use windows::core::{s, w, PCWSTR};
 use windows::Win32::Foundation::{FILETIME, HMODULE, HWND};
 use windows::Win32::System::LibraryLoader::{GetProcAddress, LoadLibraryW};
+use windows::core::{PCWSTR, s, w};
 
 // ============================================================================
 // Process Engine: Priority, Eco Mode, Handles, Leak Detection, Tree & Apps
@@ -84,7 +84,11 @@ unsafe extern "system" {
     fn CreateToolhelp32Snapshot(dw_flags: u32, th32_process_id: u32) -> *mut c_void;
     fn Process32FirstW(h_snapshot: *mut c_void, lppe: *mut ProcessEntry32W) -> i32;
     fn Process32NextW(h_snapshot: *mut c_void, lppe: *mut ProcessEntry32W) -> i32;
-    fn OpenProcess(dw_desired_access: u32, b_inherit_handle: i32, dw_process_id: u32) -> *mut c_void;
+    fn OpenProcess(
+        dw_desired_access: u32,
+        b_inherit_handle: i32,
+        dw_process_id: u32,
+    ) -> *mut c_void;
     fn QueryFullProcessImageNameW(
         h_process: *mut c_void,
         dw_flags: u32,
@@ -278,7 +282,11 @@ pub fn kill_process_tree(root_pid: u32, procs: &[ProcessEntry]) -> usize {
 
 pub fn set_process_priority(pid: u32, prio: ProcessPriority) -> bool {
     unsafe {
-        let hproc = OpenProcess(PROCESS_SET_INFORMATION | PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
+        let hproc = OpenProcess(
+            PROCESS_SET_INFORMATION | PROCESS_QUERY_LIMITED_INFORMATION,
+            0,
+            pid,
+        );
         if hproc.is_null() {
             return false;
         }
@@ -290,7 +298,11 @@ pub fn set_process_priority(pid: u32, prio: ProcessPriority) -> bool {
 
 pub fn set_process_eco_mode(pid: u32, enable: bool) -> bool {
     unsafe {
-        let hproc = OpenProcess(PROCESS_SET_INFORMATION | PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
+        let hproc = OpenProcess(
+            PROCESS_SET_INFORMATION | PROCESS_QUERY_LIMITED_INFORMATION,
+            0,
+            pid,
+        );
         if hproc.is_null() {
             return false;
         }
@@ -320,8 +332,7 @@ pub fn set_process_eco_mode(pid: u32, enable: bool) -> bool {
 }
 
 pub fn build_process_tree(procs: &[ProcessEntry]) -> Vec<ProcessEntry> {
-    let mut by_pid: HashMap<u32, ProcessEntry> =
-        procs.iter().map(|p| (p.pid, p.clone())).collect();
+    let mut by_pid: HashMap<u32, ProcessEntry> = procs.iter().map(|p| (p.pid, p.clone())).collect();
     let mut children: HashMap<u32, Vec<u32>> = HashMap::new();
     let mut roots: Vec<u32> = Vec::new();
 
@@ -477,7 +488,11 @@ struct PdhFmtCounterValueItemW {
 
 #[link(name = "pdh")]
 unsafe extern "system" {
-    fn PdhOpenQueryW(sz_data_source: *const u16, dw_user_data: usize, ph_query: *mut PdhHQuery) -> u32;
+    fn PdhOpenQueryW(
+        sz_data_source: *const u16,
+        dw_user_data: usize,
+        ph_query: *mut PdhHQuery,
+    ) -> u32;
     fn PdhAddEnglishCounterW(
         h_query: PdhHQuery,
         sz_full_counter_path: *const u16,
@@ -615,7 +630,8 @@ impl ArgusSampler {
             if let Ok(hmod) = LoadLibraryW(w!("ntdll.dll")) {
                 ntdll = Some(hmod);
                 if let Some(p) = GetProcAddress(hmod, s!("NtQuerySystemInformation")) {
-                    nt_query_sys_info = Some(std::mem::transmute::<_, FnNtQuerySystemInformation>(p));
+                    nt_query_sys_info =
+                        Some(std::mem::transmute::<_, FnNtQuerySystemInformation>(p));
                 }
             }
             if PdhOpenQueryW(std::ptr::null(), 0, &mut gpu_query) == 0 {
@@ -652,7 +668,8 @@ impl ArgusSampler {
         let count = expected_cores.max(1).min(256) as usize;
         let mut buf = vec![SystemProcessorPerformanceInformation::default(); count];
         let mut ret_len = 0u32;
-        let bytes = (buf.len() * std::mem::size_of::<SystemProcessorPerformanceInformation>()) as u32;
+        let bytes =
+            (buf.len() * std::mem::size_of::<SystemProcessorPerformanceInformation>()) as u32;
         let status = unsafe {
             nt_fn(
                 SYSTEM_PROCESSOR_PERFORMANCE_INFORMATION_CLASS,
@@ -666,15 +683,21 @@ impl ArgusSampler {
         }
         let actual = (ret_len as usize
             / std::mem::size_of::<SystemProcessorPerformanceInformation>())
-            .min(buf.len());
+        .min(buf.len());
         let cur = &buf[..actual];
 
         let mut loads = vec![0.0f32; actual];
         if self.prev_cores.len() == actual {
             for i in 0..actual {
-                let dk = cur[i].kernel_time.saturating_sub(self.prev_cores[i].kernel_time);
-                let du = cur[i].user_time.saturating_sub(self.prev_cores[i].user_time);
-                let di = cur[i].idle_time.saturating_sub(self.prev_cores[i].idle_time);
+                let dk = cur[i]
+                    .kernel_time
+                    .saturating_sub(self.prev_cores[i].kernel_time);
+                let du = cur[i]
+                    .user_time
+                    .saturating_sub(self.prev_cores[i].user_time);
+                let di = cur[i]
+                    .idle_time
+                    .saturating_sub(self.prev_cores[i].idle_time);
                 let total = (dk + du).max(1);
                 let busy = (total - di).max(0);
                 loads[i] = ((busy as f64 / total as f64) * 100.0).clamp(0.0, 100.0) as f32;
@@ -705,7 +728,9 @@ impl ArgusSampler {
                 return 0.0;
             }
             let stride = std::mem::size_of::<PdhFmtCounterValueItemW>();
-            let alloc_items = (buf_size as usize).div_ceil(stride).max(item_count as usize + 1);
+            let alloc_items = (buf_size as usize)
+                .div_ceil(stride)
+                .max(item_count as usize + 1);
             let mut items = vec![
                 PdhFmtCounterValueItemW {
                     sz_name: std::ptr::null_mut(),
@@ -763,7 +788,11 @@ impl ArgusSampler {
                     let pid = entry.th32_process_id;
                     if pid != 0 {
                         alive_pids.insert(pid);
-                        let end = entry.sz_exe_file.iter().position(|&c| c == 0).unwrap_or(260);
+                        let end = entry
+                            .sz_exe_file
+                            .iter()
+                            .position(|&c| c == 0)
+                            .unwrap_or(260);
                         let name = String::from_utf16_lossy(&entry.sz_exe_file[..end]);
                         let mut exe_path = String::new();
                         let mut ram_mb = 0.0f32;
@@ -771,8 +800,11 @@ impl ArgusSampler {
                         let mut handles = 0u32;
                         let mut priority = ProcessPriority::Unknown;
 
-                        let mut hproc =
-                            OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_VM_READ, 0, pid);
+                        let mut hproc = OpenProcess(
+                            PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_VM_READ,
+                            0,
+                            pid,
+                        );
                         if hproc.is_null() {
                             hproc = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
                         }
@@ -787,8 +819,7 @@ impl ArgusSampler {
                             ) != 0
                                 && path_len > 0
                             {
-                                exe_path =
-                                    String::from_utf16_lossy(&path_buf[..path_len as usize]);
+                                exe_path = String::from_utf16_lossy(&path_buf[..path_len as usize]);
                             }
 
                             let mut mem = ProcessMemoryCounters {
@@ -813,8 +844,7 @@ impl ArgusSampler {
                                 let total_100ns = ft_to_u64(kt) + ft_to_u64(ut);
                                 next_times.insert(pid, total_100ns);
                                 if let Some(&prev) = self.prev_proc_times.get(&pid) {
-                                    let delta_secs =
-                                        total_100ns.saturating_sub(prev) as f64 * 1e-7;
+                                    let delta_secs = total_100ns.saturating_sub(prev) as f64 * 1e-7;
                                     let denom = elapsed_secs * (cpu_cores.max(1) as f64);
                                     cpu_pct =
                                         ((delta_secs / denom) * 100.0).clamp(0.0, 100.0) as f32;
@@ -824,7 +854,10 @@ impl ArgusSampler {
                         }
 
                         // Leak suspicion: track recent working-set samples per PID
-                        let hist = self.ram_history.entry(pid).or_insert_with(|| VecDeque::with_capacity(12));
+                        let hist = self
+                            .ram_history
+                            .entry(pid)
+                            .or_insert_with(|| VecDeque::with_capacity(12));
                         if hist.len() >= 10 {
                             hist.pop_front();
                         }
@@ -844,7 +877,8 @@ impl ArgusSampler {
                             }
                         }
 
-                        let eco_mode = self.eco_pids.contains(&pid) && priority == ProcessPriority::Idle;
+                        let eco_mode =
+                            self.eco_pids.contains(&pid) && priority == ProcessPriority::Idle;
                         list.push(ProcessEntry {
                             pid,
                             ppid: entry.th32_parent_process_id,
@@ -996,10 +1030,8 @@ pub fn sample_network_connections(pid_names: &HashMap<u32, String>) -> Vec<NetCo
                         if state == "CLOSED" {
                             continue;
                         }
-                        let proc_name = pid_names
-                            .get(&r.dw_owning_pid)
-                            .cloned()
-                            .unwrap_or_else(|| {
+                        let proc_name =
+                            pid_names.get(&r.dw_owning_pid).cloned().unwrap_or_else(|| {
                                 if r.dw_owning_pid == 0 {
                                     "System Idle".to_string()
                                 } else {
@@ -1071,7 +1103,11 @@ pub fn sample_network_connections(pid_names: &HashMap<u32, String>) -> Vec<NetCo
     out.sort_by(|a, b| {
         a.state_rank
             .cmp(&b.state_rank)
-            .then_with(|| a.proc_name.to_ascii_lowercase().cmp(&b.proc_name.to_ascii_lowercase()))
+            .then_with(|| {
+                a.proc_name
+                    .to_ascii_lowercase()
+                    .cmp(&b.proc_name.to_ascii_lowercase())
+            })
             .then_with(|| a.local_port.cmp(&b.local_port))
     });
     out
@@ -1328,21 +1364,27 @@ pub struct ServiceEntry {
     pub pid: u32,
 }
 
-unsafe fn ptr_wstr_to_string(ptr: *const u16) -> String { unsafe {
-    if ptr.is_null() {
-        return String::new();
+unsafe fn ptr_wstr_to_string(ptr: *const u16) -> String {
+    unsafe {
+        if ptr.is_null() {
+            return String::new();
+        }
+        let mut len = 0usize;
+        while len < 512 && *ptr.add(len) != 0 {
+            len += 1;
+        }
+        String::from_utf16_lossy(std::slice::from_raw_parts(ptr, len))
     }
-    let mut len = 0usize;
-    while len < 512 && *ptr.add(len) != 0 {
-        len += 1;
-    }
-    String::from_utf16_lossy(std::slice::from_raw_parts(ptr, len))
-}}
+}
 
 pub fn sample_services() -> Vec<ServiceEntry> {
     let mut out = Vec::new();
     unsafe {
-        let scm = OpenSCManagerW(std::ptr::null(), std::ptr::null(), SC_MANAGER_ENUMERATE_SERVICE);
+        let scm = OpenSCManagerW(
+            std::ptr::null(),
+            std::ptr::null(),
+            SC_MANAGER_ENUMERATE_SERVICE,
+        );
         if scm.is_null() {
             return out;
         }
@@ -1402,10 +1444,21 @@ pub fn sample_services() -> Vec<ServiceEntry> {
     }
 
     out.sort_by(|a, b| {
-        let ra = if a.state == ServiceState::Running { 0 } else { 1 };
-        let rb = if b.state == ServiceState::Running { 0 } else { 1 };
-        ra.cmp(&rb)
-            .then_with(|| a.display_name.to_ascii_lowercase().cmp(&b.display_name.to_ascii_lowercase()))
+        let ra = if a.state == ServiceState::Running {
+            0
+        } else {
+            1
+        };
+        let rb = if b.state == ServiceState::Running {
+            0
+        } else {
+            1
+        };
+        ra.cmp(&rb).then_with(|| {
+            a.display_name
+                .to_ascii_lowercase()
+                .cmp(&b.display_name.to_ascii_lowercase())
+        })
     });
     out
 }
@@ -1509,7 +1562,11 @@ pub struct StartupEntry {
 fn disabled_startup_path() -> Option<PathBuf> {
     std::env::var_os("APPDATA")
         .or_else(|| std::env::var_os("LOCALAPPDATA"))
-        .map(|d| PathBuf::from(d).join("VeloNotch").join("disabled_startup.json"))
+        .map(|d| {
+            PathBuf::from(d)
+                .join("VeloNotch")
+                .join("disabled_startup.json")
+        })
 }
 
 fn load_disabled_startup() -> Vec<StartupEntry> {
@@ -1534,55 +1591,57 @@ fn save_disabled_startup(items: &[StartupEntry]) {
     }
 }
 
-unsafe fn enum_run_key(root: isize, scope: StartupScope, out: &mut Vec<StartupEntry>) { unsafe {
-    let sub: Vec<u16> = "Software\\Microsoft\\Windows\\CurrentVersion\\Run"
-        .encode_utf16()
-        .chain(std::iter::once(0))
-        .collect();
-    let mut hkey: isize = 0;
-    if RegOpenKeyExW(root, sub.as_ptr(), 0, KEY_READ_VAL, &mut hkey) != 0 {
-        return;
-    }
-    let mut idx = 0u32;
-    loop {
-        let mut name_buf = [0u16; 260];
-        let mut name_len = name_buf.len() as u32;
-        let mut rtype = 0u32;
-        let mut data_buf = [0u8; 2048];
-        let mut data_len = data_buf.len() as u32;
-        let st = RegEnumValueW(
-            hkey,
-            idx,
-            name_buf.as_mut_ptr(),
-            &mut name_len,
-            std::ptr::null_mut(),
-            &mut rtype,
-            data_buf.as_mut_ptr(),
-            &mut data_len,
-        );
-        if st != 0 {
-            break;
+unsafe fn enum_run_key(root: isize, scope: StartupScope, out: &mut Vec<StartupEntry>) {
+    unsafe {
+        let sub: Vec<u16> = "Software\\Microsoft\\Windows\\CurrentVersion\\Run"
+            .encode_utf16()
+            .chain(std::iter::once(0))
+            .collect();
+        let mut hkey: isize = 0;
+        if RegOpenKeyExW(root, sub.as_ptr(), 0, KEY_READ_VAL, &mut hkey) != 0 {
+            return;
         }
-        idx += 1;
-        if rtype == REG_SZ_VAL || rtype == REG_EXPAND_SZ_VAL {
-            let name = String::from_utf16_lossy(&name_buf[..name_len as usize]);
-            let u16_count = (data_len as usize) / 2;
-            let words: Vec<u16> = data_buf[..u16_count * 2]
-                .chunks_exact(2)
-                .map(|c| u16::from_le_bytes([c[0], c[1]]))
-                .collect();
-            let end = words.iter().position(|&c| c == 0).unwrap_or(words.len());
-            let command = String::from_utf16_lossy(&words[..end]);
-            out.push(StartupEntry {
-                name,
-                command,
-                scope,
-                enabled: true,
-            });
+        let mut idx = 0u32;
+        loop {
+            let mut name_buf = [0u16; 260];
+            let mut name_len = name_buf.len() as u32;
+            let mut rtype = 0u32;
+            let mut data_buf = [0u8; 2048];
+            let mut data_len = data_buf.len() as u32;
+            let st = RegEnumValueW(
+                hkey,
+                idx,
+                name_buf.as_mut_ptr(),
+                &mut name_len,
+                std::ptr::null_mut(),
+                &mut rtype,
+                data_buf.as_mut_ptr(),
+                &mut data_len,
+            );
+            if st != 0 {
+                break;
+            }
+            idx += 1;
+            if rtype == REG_SZ_VAL || rtype == REG_EXPAND_SZ_VAL {
+                let name = String::from_utf16_lossy(&name_buf[..name_len as usize]);
+                let u16_count = (data_len as usize) / 2;
+                let words: Vec<u16> = data_buf[..u16_count * 2]
+                    .chunks_exact(2)
+                    .map(|c| u16::from_le_bytes([c[0], c[1]]))
+                    .collect();
+                let end = words.iter().position(|&c| c == 0).unwrap_or(words.len());
+                let command = String::from_utf16_lossy(&words[..end]);
+                out.push(StartupEntry {
+                    name,
+                    command,
+                    scope,
+                    enabled: true,
+                });
+            }
         }
+        let _ = RegCloseKey(hkey);
     }
-    let _ = RegCloseKey(hkey);
-}}
+}
 
 pub fn sample_startup_entries() -> Vec<StartupEntry> {
     let mut out = Vec::new();
@@ -1600,9 +1659,11 @@ pub fn sample_startup_entries() -> Vec<StartupEntry> {
         }
     }
     out.sort_by(|a, b| {
-        b.enabled
-            .cmp(&a.enabled)
-            .then_with(|| a.name.to_ascii_lowercase().cmp(&b.name.to_ascii_lowercase()))
+        b.enabled.cmp(&a.enabled).then_with(|| {
+            a.name
+                .to_ascii_lowercase()
+                .cmp(&b.name.to_ascii_lowercase())
+        })
     });
     out
 }
@@ -1627,9 +1688,15 @@ pub fn toggle_startup_entry(entry: &StartupEntry) -> (bool, String) {
         let open_st = RegOpenKeyExW(root, sub.as_ptr(), 0, KEY_WRITE_VAL, &mut hkey);
         if open_st != 0 {
             return if open_st as u32 == ERROR_ACCESS_DENIED_WIN32 {
-                (false, format!("Administrator rights required for {} Run key", root_name))
+                (
+                    false,
+                    format!("Administrator rights required for {} Run key", root_name),
+                )
             } else {
-                (false, format!("Cannot open {} Run key (err {})", root_name, open_st))
+                (
+                    false,
+                    format!("Cannot open {} Run key (err {})", root_name, open_st),
+                )
             };
         }
 
@@ -1646,9 +1713,15 @@ pub fn toggle_startup_entry(entry: &StartupEntry) -> (bool, String) {
                     disabled.push(saved);
                     save_disabled_startup(&disabled);
                 }
-                (true, format!("Disabled {} startup item {}", root_name, entry.name))
+                (
+                    true,
+                    format!("Disabled {} startup item {}", root_name, entry.name),
+                )
             } else {
-                (false, format!("Failed to disable {} (err {})", entry.name, st))
+                (
+                    false,
+                    format!("Failed to disable {} (err {})", entry.name, st),
+                )
             }
         } else {
             let cmd_w: Vec<u16> = entry
@@ -1656,8 +1729,7 @@ pub fn toggle_startup_entry(entry: &StartupEntry) -> (bool, String) {
                 .encode_utf16()
                 .chain(std::iter::once(0))
                 .collect();
-            let bytes: &[u8] =
-                std::slice::from_raw_parts(cmd_w.as_ptr().cast(), cmd_w.len() * 2);
+            let bytes: &[u8] = std::slice::from_raw_parts(cmd_w.as_ptr().cast(), cmd_w.len() * 2);
             let st = RegSetValueExW(
                 hkey,
                 name_w.as_ptr(),
@@ -1667,11 +1739,19 @@ pub fn toggle_startup_entry(entry: &StartupEntry) -> (bool, String) {
                 bytes.len() as u32,
             );
             if st == 0 {
-                disabled.retain(|d| !(d.scope == entry.scope && d.name.eq_ignore_ascii_case(&entry.name)));
+                disabled.retain(|d| {
+                    !(d.scope == entry.scope && d.name.eq_ignore_ascii_case(&entry.name))
+                });
                 save_disabled_startup(&disabled);
-                (true, format!("Enabled {} startup item {}", root_name, entry.name))
+                (
+                    true,
+                    format!("Enabled {} startup item {}", root_name, entry.name),
+                )
             } else {
-                (false, format!("Failed to enable {} (err {})", entry.name, st))
+                (
+                    false,
+                    format!("Failed to enable {} (err {})", entry.name, st),
+                )
             }
         };
 
@@ -1832,7 +1912,11 @@ pub fn inspect_file_locks(path: &str) -> Result<Vec<FileLockEntry>, String> {
 
         let mut out = Vec::with_capacity(count as usize);
         for info in infos.iter().take(count as usize) {
-            let app_end = info.str_app_name.iter().position(|&c| c == 0).unwrap_or(256);
+            let app_end = info
+                .str_app_name
+                .iter()
+                .position(|&c| c == 0)
+                .unwrap_or(256);
             let svc_end = info
                 .str_service_short_name
                 .iter()

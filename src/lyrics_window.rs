@@ -5,43 +5,43 @@ use std::collections::hash_map::DefaultHasher;
 use std::hash::{Hash, Hasher};
 use std::sync::atomic::{AtomicBool, AtomicI32, Ordering};
 
-use windows::core::w;
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
 use windows::Win32::Graphics::Direct2D::Common::{
-    D2D1_ALPHA_MODE_PREMULTIPLIED, D2D1_COLOR_F, D2D1_FIGURE_BEGIN_FILLED,
-    D2D1_FIGURE_END_CLOSED, D2D1_PIXEL_FORMAT, D2D_RECT_F,
+    D2D_RECT_F, D2D1_ALPHA_MODE_PREMULTIPLIED, D2D1_COLOR_F, D2D1_FIGURE_BEGIN_FILLED,
+    D2D1_FIGURE_END_CLOSED, D2D1_PIXEL_FORMAT,
 };
-use windows_numerics::Vector2 as D2D_POINT_2F;
 use windows::Win32::Graphics::Direct2D::{
-    ID2D1DeviceContext, ID2D1Factory1, ID2D1Image, ID2D1PathGeometry, ID2D1SolidColorBrush,
     D2D1_BITMAP_OPTIONS_CANNOT_DRAW, D2D1_BITMAP_OPTIONS_TARGET, D2D1_BITMAP_PROPERTIES1,
-    D2D1_DRAW_TEXT_OPTIONS_CLIP, D2D1_ELLIPSE, D2D1_ROUNDED_RECT,
+    D2D1_DRAW_TEXT_OPTIONS_CLIP, D2D1_ELLIPSE, D2D1_ROUNDED_RECT, ID2D1DeviceContext,
+    ID2D1Factory1, ID2D1Image, ID2D1PathGeometry, ID2D1SolidColorBrush,
 };
 use windows::Win32::Graphics::DirectComposition::{
     IDCompositionDevice, IDCompositionTarget, IDCompositionVisual,
 };
 use windows::Win32::Graphics::DirectWrite::{
-    IDWriteFactory, IDWriteTextFormat, DWRITE_FONT_STRETCH_NORMAL, DWRITE_FONT_STYLE_NORMAL,
-    DWRITE_FONT_WEIGHT_BOLD, DWRITE_FONT_WEIGHT_NORMAL, DWRITE_FONT_WEIGHT_SEMI_BOLD,
-    DWRITE_MEASURING_MODE_NATURAL, DWRITE_PARAGRAPH_ALIGNMENT_CENTER,
-    DWRITE_TEXT_ALIGNMENT_CENTER, DWRITE_TEXT_ALIGNMENT_LEADING, DWRITE_TEXT_ALIGNMENT_TRAILING,
-    DWRITE_TEXT_METRICS, DWRITE_WORD_WRAPPING_NO_WRAP, DWRITE_WORD_WRAPPING_WRAP,
+    DWRITE_FONT_STRETCH_NORMAL, DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_WEIGHT_BOLD,
+    DWRITE_FONT_WEIGHT_NORMAL, DWRITE_FONT_WEIGHT_SEMI_BOLD, DWRITE_MEASURING_MODE_NATURAL,
+    DWRITE_PARAGRAPH_ALIGNMENT_CENTER, DWRITE_TEXT_ALIGNMENT_CENTER, DWRITE_TEXT_ALIGNMENT_LEADING,
+    DWRITE_TEXT_ALIGNMENT_TRAILING, DWRITE_TEXT_METRICS, DWRITE_WORD_WRAPPING_NO_WRAP,
+    DWRITE_WORD_WRAPPING_WRAP, IDWriteFactory, IDWriteTextFormat,
 };
 use windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT_B8G8R8A8_UNORM;
-use windows::Win32::Graphics::Dxgi::{IDXGISurface, IDXGISwapChain1, DXGI_SWAP_CHAIN_FLAG};
+use windows::Win32::Graphics::Dxgi::{DXGI_SWAP_CHAIN_FLAG, IDXGISurface, IDXGISwapChain1};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::Input::KeyboardAndMouse::{ReleaseCapture, SetCapture};
 use windows::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, DefWindowProcW, GetCursorPos, GetSystemMetrics, GetWindowLongW, GetWindowRect,
-    LoadCursorW, RegisterClassExW, SendMessageW, SetCursor, SetWindowLongW, SetWindowPos,
-    ShowWindow, GWL_EXSTYLE, HMENU, HTCAPTION, HTCLIENT, HWND_NOTOPMOST, HWND_TOPMOST, IDC_SIZEWE,
-    MA_NOACTIVATE, SM_CXSCREEN, SM_CXVIRTUALSCREEN, SM_CYSCREEN, SM_CYVIRTUALSCREEN,
-    SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE,
-    SWP_NOZORDER, SW_HIDE, SW_SHOWNOACTIVATE, WM_CAPTURECHANGED, WM_EXITSIZEMOVE, WM_LBUTTONDOWN,
-    WM_LBUTTONUP, WM_MOUSEACTIVATE, WM_MOUSEMOVE, WM_NCHITTEST, WM_NCLBUTTONDOWN, WM_SETCURSOR,
-    WNDCLASSEXW, WS_EX_LAYERED, WS_EX_NOREDIRECTIONBITMAP, WS_EX_TOOLWINDOW, WS_EX_TOPMOST,
-    WS_EX_TRANSPARENT, WS_POPUP,
+    CreateWindowExW, DefWindowProcW, GWL_EXSTYLE, GetCursorPos, GetSystemMetrics, GetWindowLongW,
+    GetWindowRect, HMENU, HTCAPTION, HTCLIENT, HWND_NOTOPMOST, HWND_TOPMOST, IDC_SIZEWE,
+    LoadCursorW, MA_NOACTIVATE, RegisterClassExW, SM_CXSCREEN, SM_CXVIRTUALSCREEN, SM_CYSCREEN,
+    SM_CYVIRTUALSCREEN, SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN, SW_HIDE, SW_SHOWNOACTIVATE,
+    SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SendMessageW,
+    SetCursor, SetWindowLongW, SetWindowPos, ShowWindow, WM_CAPTURECHANGED, WM_EXITSIZEMOVE,
+    WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEACTIVATE, WM_MOUSEMOVE, WM_NCHITTEST, WM_NCLBUTTONDOWN,
+    WM_SETCURSOR, WNDCLASSEXW, WS_EX_LAYERED, WS_EX_NOREDIRECTIONBITMAP, WS_EX_TOOLWINDOW,
+    WS_EX_TOPMOST, WS_EX_TRANSPARENT, WS_POPUP,
 };
+use windows::core::w;
+use windows_numerics::Vector2 as D2D_POINT_2F;
 
 const LYRICS_MIN_WIDTH_PX: i32 = 460;
 const LYRICS_MAX_WIDTH_PX: i32 = 1280;
@@ -131,55 +131,120 @@ impl LyricsWindow {
                 gpu.create_composition_surface(hwnd, width_px as u32, height_px as u32)?;
 
             let fill_brush = d2d_ctx.CreateSolidColorBrush(
-                &D2D1_COLOR_F { r: 0.04, g: 0.05, b: 0.08, a: 0.88 },
+                &D2D1_COLOR_F {
+                    r: 0.04,
+                    g: 0.05,
+                    b: 0.08,
+                    a: 0.88,
+                },
                 None,
             )?;
             let rim_brush = d2d_ctx.CreateSolidColorBrush(
-                &D2D1_COLOR_F { r: 1.0, g: 1.0, b: 1.0, a: 0.14 },
+                &D2D1_COLOR_F {
+                    r: 1.0,
+                    g: 1.0,
+                    b: 1.0,
+                    a: 0.14,
+                },
                 None,
             )?;
             let rim_unlocked_brush = d2d_ctx.CreateSolidColorBrush(
-                &D2D1_COLOR_F { r: 0.38, g: 0.80, b: 1.0, a: 0.34 },
+                &D2D1_COLOR_F {
+                    r: 0.38,
+                    g: 0.80,
+                    b: 1.0,
+                    a: 0.34,
+                },
                 None,
             )?;
             let pill_bg = d2d_ctx.CreateSolidColorBrush(
-                &D2D1_COLOR_F { r: 1.0, g: 1.0, b: 1.0, a: 0.08 },
+                &D2D1_COLOR_F {
+                    r: 1.0,
+                    g: 1.0,
+                    b: 1.0,
+                    a: 0.08,
+                },
                 None,
             )?;
             let pill_active_bg = d2d_ctx.CreateSolidColorBrush(
-                &D2D1_COLOR_F { r: 0.38, g: 0.80, b: 1.0, a: 0.22 },
+                &D2D1_COLOR_F {
+                    r: 0.38,
+                    g: 0.80,
+                    b: 1.0,
+                    a: 0.22,
+                },
                 None,
             )?;
             let pill_active_rim = d2d_ctx.CreateSolidColorBrush(
-                &D2D1_COLOR_F { r: 0.38, g: 0.80, b: 1.0, a: 0.58 },
+                &D2D1_COLOR_F {
+                    r: 0.38,
+                    g: 0.80,
+                    b: 1.0,
+                    a: 0.58,
+                },
                 None,
             )?;
             let text_active = d2d_ctx.CreateSolidColorBrush(
-                &D2D1_COLOR_F { r: 0.98, g: 0.99, b: 1.0, a: 0.98 },
+                &D2D1_COLOR_F {
+                    r: 0.98,
+                    g: 0.99,
+                    b: 1.0,
+                    a: 0.98,
+                },
                 None,
             )?;
             let lyric_active_brush = d2d_ctx.CreateSolidColorBrush(
-                &D2D1_COLOR_F { r: 1.0, g: 0.91, b: 0.16, a: 0.50 },
+                &D2D1_COLOR_F {
+                    r: 1.0,
+                    g: 0.91,
+                    b: 0.16,
+                    a: 0.50,
+                },
                 None,
             )?;
             let text_shadow = d2d_ctx.CreateSolidColorBrush(
-                &D2D1_COLOR_F { r: 0.0, g: 0.0, b: 0.0, a: 0.62 },
+                &D2D1_COLOR_F {
+                    r: 0.0,
+                    g: 0.0,
+                    b: 0.0,
+                    a: 0.62,
+                },
                 None,
             )?;
             let text_next = d2d_ctx.CreateSolidColorBrush(
-                &D2D1_COLOR_F { r: 0.72, g: 0.76, b: 0.85, a: 0.78 },
+                &D2D1_COLOR_F {
+                    r: 0.72,
+                    g: 0.76,
+                    b: 0.85,
+                    a: 0.78,
+                },
                 None,
             )?;
             let text_meta = d2d_ctx.CreateSolidColorBrush(
-                &D2D1_COLOR_F { r: 0.58, g: 0.65, b: 0.76, a: 0.92 },
+                &D2D1_COLOR_F {
+                    r: 0.58,
+                    g: 0.65,
+                    b: 0.76,
+                    a: 0.92,
+                },
                 None,
             )?;
             let accent_brush = d2d_ctx.CreateSolidColorBrush(
-                &D2D1_COLOR_F { r: 0.38, g: 0.80, b: 1.0, a: 0.96 },
+                &D2D1_COLOR_F {
+                    r: 0.38,
+                    g: 0.80,
+                    b: 1.0,
+                    a: 0.96,
+                },
                 None,
             )?;
             let track_bg_brush = d2d_ctx.CreateSolidColorBrush(
-                &D2D1_COLOR_F { r: 1.0, g: 1.0, b: 1.0, a: 0.10 },
+                &D2D1_COLOR_F {
+                    r: 1.0,
+                    g: 1.0,
+                    b: 1.0,
+                    a: 0.10,
+                },
                 None,
             )?;
 
@@ -355,7 +420,11 @@ impl LyricsWindow {
         unsafe {
             let mask = (WS_EX_LAYERED.0 | WS_EX_TRANSPARENT.0) as i32;
             let cur = GetWindowLongW(self.hwnd, GWL_EXSTYLE);
-            let next = if click_through { cur | mask } else { cur & !mask };
+            let next = if click_through {
+                cur | mask
+            } else {
+                cur & !mask
+            };
             let _ = SetWindowLongW(self.hwnd, GWL_EXSTYLE, next);
             let z_order = if self.always_on_top {
                 HWND_TOPMOST
@@ -461,7 +530,9 @@ impl LyricsWindow {
                 bitmapOptions: D2D1_BITMAP_OPTIONS_TARGET | D2D1_BITMAP_OPTIONS_CANNOT_DRAW,
                 ..Default::default()
             };
-            let target_bmp = self.d2d_ctx.CreateBitmapFromDxgiSurface(&surface, Some(&bmp_props))?;
+            let target_bmp = self
+                .d2d_ctx
+                .CreateBitmapFromDxgiSurface(&surface, Some(&bmp_props))?;
             self.d2d_ctx.SetTarget(&target_bmp);
             self.dcomp_visual.SetContent(&self.swap_chain)?;
             self.dcomp_device.Commit()?;
@@ -559,7 +630,12 @@ impl LyricsWindow {
         );
         let right_meta = if sync_offset_ms != 0 {
             let sign = if sync_offset_ms > 0 { "+" } else { "" };
-            format!("{}{:.2}s  •  {}", sign, sync_offset_ms as f32 / 1000.0, time_label)
+            format!(
+                "{}{:.2}s  •  {}",
+                sign,
+                sync_offset_ms as f32 / 1000.0,
+                time_label
+            )
         } else {
             time_label
         };
@@ -610,7 +686,11 @@ impl LyricsWindow {
         let desired_h = (pad
             + 26.0
             + primary_h
-            + if secondary_h > 0.0 { 4.0 + secondary_h } else { 4.0 }
+            + if secondary_h > 0.0 {
+                4.0 + secondary_h
+            } else {
+                4.0
+            }
             + 16.0
             + pad)
             .ceil() as i32;
@@ -635,12 +715,16 @@ impl LyricsWindow {
         unsafe {
             let mut win_rect = RECT::default();
             let (local_x, local_y) = if GetWindowRect(self.hwnd, &mut win_rect).is_ok() {
-                ((cursor.x - win_rect.left) as f32, (cursor.y - win_rect.top) as f32)
+                (
+                    (cursor.x - win_rect.left) as f32,
+                    (cursor.y - win_rect.top) as f32,
+                )
             } else {
                 (-1.0, -1.0)
             };
             let over_controls = !self.click_through_locked
-                && hit_lyrics_control(local_x as i32, local_y as i32, self.width_px as i32).is_some();
+                && hit_lyrics_control(local_x as i32, local_y as i32, self.width_px as i32)
+                    .is_some();
             let dragging_slider = LYRICS_SLIDER_DRAGGING.load(Ordering::SeqCst);
             let want_click_through = if self.click_through_locked {
                 true
@@ -701,7 +785,12 @@ impl LyricsWindow {
             } else {
                 self.panel_opacity
             };
-            self.fill_brush.SetColor(&D2D1_COLOR_F { r: 0.04, g: 0.05, b: 0.08, a: panel_alpha });
+            self.fill_brush.SetColor(&D2D1_COLOR_F {
+                r: 0.04,
+                g: 0.05,
+                b: 0.08,
+                a: panel_alpha,
+            });
             self.rim_brush.SetColor(&D2D1_COLOR_F {
                 r: 1.0,
                 g: 1.0,
@@ -776,7 +865,12 @@ impl LyricsWindow {
             });
 
             self.d2d_ctx.BeginDraw();
-            self.d2d_ctx.Clear(Some(&D2D1_COLOR_F { r: 0.0, g: 0.0, b: 0.0, a: 0.0 }));
+            self.d2d_ctx.Clear(Some(&D2D1_COLOR_F {
+                r: 0.0,
+                g: 0.0,
+                b: 0.0,
+                a: 0.0,
+            }));
 
             self.d2d_ctx.FillRoundedRectangle(&card, &self.fill_brush);
             let rim = if self.click_through_locked || self.always_on_top {
@@ -835,19 +929,36 @@ impl LyricsWindow {
                 bottom: pad + 22.0,
             };
 
-            let prev_hov = local_x >= 28.0 && local_x <= 53.0 && local_y >= pad + 2.0 && local_y <= pad + 24.0;
-            let play_hov = local_x >= 55.0 && local_x <= 83.0 && local_y >= pad + 2.0 && local_y <= pad + 24.0;
-            let next_hov = local_x >= 85.0 && local_x <= 110.0 && local_y >= pad + 2.0 && local_y <= pad + 24.0;
+            let prev_hov =
+                local_x >= 28.0 && local_x <= 53.0 && local_y >= pad + 2.0 && local_y <= pad + 24.0;
+            let play_hov =
+                local_x >= 55.0 && local_x <= 83.0 && local_y >= pad + 2.0 && local_y <= pad + 24.0;
+            let next_hov = local_x >= 85.0
+                && local_x <= 110.0
+                && local_y >= pad + 2.0
+                && local_y <= pad + 24.0;
 
             let draw_ctrl_pill = |r: D2D_RECT_F, active: bool, hovered: bool| {
-                let rr = D2D1_ROUNDED_RECT { rect: r, radiusX: 6.0, radiusY: 6.0 };
+                let rr = D2D1_ROUNDED_RECT {
+                    rect: r,
+                    radiusX: 6.0,
+                    radiusY: 6.0,
+                };
                 self.d2d_ctx.FillRoundedRectangle(
                     &rr,
-                    if active { &self.pill_active_bg } else { &self.pill_bg },
+                    if active {
+                        &self.pill_active_bg
+                    } else {
+                        &self.pill_bg
+                    },
                 );
                 self.d2d_ctx.DrawRoundedRectangle(
                     &rr,
-                    if active || hovered { &self.pill_active_rim } else { &self.rim_brush },
+                    if active || hovered {
+                        &self.pill_active_rim
+                    } else {
+                        &self.rim_brush
+                    },
                     1.0,
                     None,
                 );
@@ -856,9 +967,18 @@ impl LyricsWindow {
             draw_ctrl_pill(prev_rect, false, prev_hov);
             let pcx = (prev_rect.left + prev_rect.right) * 0.5;
             let pcy = (prev_rect.top + prev_rect.bottom) * 0.5;
-            let p_brush = if prev_hov { &self.accent_brush } else { &self.text_meta };
+            let p_brush = if prev_hov {
+                &self.accent_brush
+            } else {
+                &self.text_meta
+            };
             let pbar = D2D1_ROUNDED_RECT {
-                rect: D2D_RECT_F { left: pcx - 4.5, top: pcy - 3.5, right: pcx - 3.0, bottom: pcy + 3.5 },
+                rect: D2D_RECT_F {
+                    left: pcx - 4.5,
+                    top: pcy - 3.5,
+                    right: pcx - 3.0,
+                    bottom: pcy + 3.5,
+                },
                 radiusX: 0.7,
                 radiusY: 0.7,
             };
@@ -866,24 +986,47 @@ impl LyricsWindow {
             fill_lyrics_triangle(
                 &self.d2d_factory,
                 &self.d2d_ctx,
-                D2D_POINT_2F { X: pcx - 2.0, Y: pcy },
-                D2D_POINT_2F { X: pcx + 4.0, Y: pcy - 3.8 },
-                D2D_POINT_2F { X: pcx + 4.0, Y: pcy + 3.8 },
+                D2D_POINT_2F {
+                    X: pcx - 2.0,
+                    Y: pcy,
+                },
+                D2D_POINT_2F {
+                    X: pcx + 4.0,
+                    Y: pcy - 3.8,
+                },
+                D2D_POINT_2F {
+                    X: pcx + 4.0,
+                    Y: pcy + 3.8,
+                },
                 p_brush,
             );
 
             draw_ctrl_pill(play_rect, true, play_hov);
             let plcx = (play_rect.left + play_rect.right) * 0.5;
             let plcy = (play_rect.top + play_rect.bottom) * 0.5;
-            let pl_brush = if play_hov { &self.text_active } else { &self.accent_brush };
+            let pl_brush = if play_hov {
+                &self.text_active
+            } else {
+                &self.accent_brush
+            };
             if media.playing {
                 let b1 = D2D1_ROUNDED_RECT {
-                    rect: D2D_RECT_F { left: plcx - 3.2, top: plcy - 3.8, right: plcx - 1.0, bottom: plcy + 3.8 },
+                    rect: D2D_RECT_F {
+                        left: plcx - 3.2,
+                        top: plcy - 3.8,
+                        right: plcx - 1.0,
+                        bottom: plcy + 3.8,
+                    },
                     radiusX: 0.8,
                     radiusY: 0.8,
                 };
                 let b2 = D2D1_ROUNDED_RECT {
-                    rect: D2D_RECT_F { left: plcx + 1.0, top: plcy - 3.8, right: plcx + 3.2, bottom: plcy + 3.8 },
+                    rect: D2D_RECT_F {
+                        left: plcx + 1.0,
+                        top: plcy - 3.8,
+                        right: plcx + 3.2,
+                        bottom: plcy + 3.8,
+                    },
                     radiusX: 0.8,
                     radiusY: 0.8,
                 };
@@ -893,9 +1036,18 @@ impl LyricsWindow {
                 fill_lyrics_triangle(
                     &self.d2d_factory,
                     &self.d2d_ctx,
-                    D2D_POINT_2F { X: plcx + 4.2, Y: plcy },
-                    D2D_POINT_2F { X: plcx - 3.0, Y: plcy - 4.2 },
-                    D2D_POINT_2F { X: plcx - 3.0, Y: plcy + 4.2 },
+                    D2D_POINT_2F {
+                        X: plcx + 4.2,
+                        Y: plcy,
+                    },
+                    D2D_POINT_2F {
+                        X: plcx - 3.0,
+                        Y: plcy - 4.2,
+                    },
+                    D2D_POINT_2F {
+                        X: plcx - 3.0,
+                        Y: plcy + 4.2,
+                    },
                     pl_brush,
                 );
             }
@@ -903,17 +1055,35 @@ impl LyricsWindow {
             draw_ctrl_pill(next_rect, false, next_hov);
             let ncx = (next_rect.left + next_rect.right) * 0.5;
             let ncy = (next_rect.top + next_rect.bottom) * 0.5;
-            let n_brush = if next_hov { &self.accent_brush } else { &self.text_meta };
+            let n_brush = if next_hov {
+                &self.accent_brush
+            } else {
+                &self.text_meta
+            };
             fill_lyrics_triangle(
                 &self.d2d_factory,
                 &self.d2d_ctx,
-                D2D_POINT_2F { X: ncx + 2.0, Y: ncy },
-                D2D_POINT_2F { X: ncx - 4.0, Y: ncy - 3.8 },
-                D2D_POINT_2F { X: ncx - 4.0, Y: ncy + 3.8 },
+                D2D_POINT_2F {
+                    X: ncx + 2.0,
+                    Y: ncy,
+                },
+                D2D_POINT_2F {
+                    X: ncx - 4.0,
+                    Y: ncy - 3.8,
+                },
+                D2D_POINT_2F {
+                    X: ncx - 4.0,
+                    Y: ncy + 3.8,
+                },
                 n_brush,
             );
             let nbar = D2D1_ROUNDED_RECT {
-                rect: D2D_RECT_F { left: ncx + 3.0, top: ncy - 3.5, right: ncx + 4.5, bottom: ncy + 3.5 },
+                rect: D2D_RECT_F {
+                    left: ncx + 3.0,
+                    top: ncy - 3.5,
+                    right: ncx + 4.5,
+                    bottom: ncy + 3.5,
+                },
                 radiusX: 0.7,
                 radiusY: 0.7,
             };
@@ -971,7 +1141,8 @@ impl LyricsWindow {
                 radiusX: 1.5,
                 radiusY: 1.5,
             };
-            self.d2d_ctx.FillRoundedRectangle(&sl_track, &self.track_bg_brush);
+            self.d2d_ctx
+                .FillRoundedRectangle(&sl_track, &self.track_bg_brush);
             if knob_x > sl_left + 1.5 {
                 let sl_fill = D2D1_ROUNDED_RECT {
                     rect: D2D_RECT_F {
@@ -983,16 +1154,24 @@ impl LyricsWindow {
                     radiusX: 1.5,
                     radiusY: 1.5,
                 };
-                self.d2d_ctx.FillRoundedRectangle(&sl_fill, &self.accent_brush);
+                self.d2d_ctx
+                    .FillRoundedRectangle(&sl_fill, &self.accent_brush);
             }
             let knob = D2D1_ELLIPSE {
-                point: D2D_POINT_2F { X: knob_x, Y: sl_cy },
+                point: D2D_POINT_2F {
+                    X: knob_x,
+                    Y: sl_cy,
+                },
                 radiusX: if sl_hovered { 4.8 } else { 4.0 },
                 radiusY: if sl_hovered { 4.8 } else { 4.0 },
             };
             self.d2d_ctx.FillEllipse(
                 &knob,
-                if sl_hovered { &self.text_active } else { &self.accent_brush },
+                if sl_hovered {
+                    &self.text_active
+                } else {
+                    &self.accent_brush
+                },
             );
             let op_label = format!("{}%", (self.panel_opacity * 100.0).round() as i32);
             let op_text_rect = D2D_RECT_F {
@@ -1006,7 +1185,11 @@ impl LyricsWindow {
                 &op_label,
                 &self.fmt_btn,
                 &op_text_rect,
-                if sl_hovered { &self.accent_brush } else { &self.text_meta },
+                if sl_hovered {
+                    &self.accent_brush
+                } else {
+                    &self.text_meta
+                },
             );
 
             // Always-on-Top Pin Icon button (w - 96 .. w - 72, y: pad + 4 .. pad + 22)
@@ -1027,11 +1210,19 @@ impl LyricsWindow {
             };
             self.d2d_ctx.FillRoundedRectangle(
                 &top_rr,
-                if self.always_on_top { &self.pill_active_bg } else { &self.pill_bg },
+                if self.always_on_top {
+                    &self.pill_active_bg
+                } else {
+                    &self.pill_bg
+                },
             );
             self.d2d_ctx.DrawRoundedRectangle(
                 &top_rr,
-                if self.always_on_top || top_hovered { &self.pill_active_rim } else { &self.rim_brush },
+                if self.always_on_top || top_hovered {
+                    &self.pill_active_rim
+                } else {
+                    &self.rim_brush
+                },
                 1.0,
                 None,
             );
@@ -1040,7 +1231,11 @@ impl LyricsWindow {
                 (top_btn_rect.left + top_btn_rect.right) * 0.5,
                 (top_btn_rect.top + top_btn_rect.bottom) * 0.5,
                 self.always_on_top,
-                if self.always_on_top || top_hovered { &self.accent_brush } else { &self.text_meta },
+                if self.always_on_top || top_hovered {
+                    &self.accent_brush
+                } else {
+                    &self.text_meta
+                },
             );
 
             // Position cycle button (w - 66 .. w - 14, y: pad + 4 .. pad + 22)
@@ -1061,11 +1256,19 @@ impl LyricsWindow {
             };
             self.d2d_ctx.FillRoundedRectangle(
                 &pos_rr,
-                if pos_hovered { &self.pill_active_bg } else { &self.pill_bg },
+                if pos_hovered {
+                    &self.pill_active_bg
+                } else {
+                    &self.pill_bg
+                },
             );
             self.d2d_ctx.DrawRoundedRectangle(
                 &pos_rr,
-                if pos_hovered { &self.pill_active_rim } else { &self.rim_brush },
+                if pos_hovered {
+                    &self.pill_active_rim
+                } else {
+                    &self.rim_brush
+                },
                 1.0,
                 None,
             );
@@ -1074,7 +1277,11 @@ impl LyricsWindow {
                 "Pos ↕",
                 &self.fmt_btn,
                 &pos_btn_rect,
-                if pos_hovered { &self.accent_brush } else { &self.text_active },
+                if pos_hovered {
+                    &self.accent_brush
+                } else {
+                    &self.text_active
+                },
             );
 
             // Active synced lyric line (wrapped & centered with crisp 2px black stroke)
@@ -1153,7 +1360,8 @@ impl LyricsWindow {
                 radiusX: 1.25,
                 radiusY: 1.25,
             };
-            self.d2d_ctx.FillRoundedRectangle(&rail_bg, &self.track_bg_brush);
+            self.d2d_ctx
+                .FillRoundedRectangle(&rail_bg, &self.track_bg_brush);
 
             let fill_w = (rail_right - rail_left) * song_ratio;
             if fill_w > 2.0 {
@@ -1167,11 +1375,14 @@ impl LyricsWindow {
                     radiusX: 1.25,
                     radiusY: 1.25,
                 };
-                self.d2d_ctx.FillRoundedRectangle(&rail_fg, &self.accent_brush);
+                self.d2d_ctx
+                    .FillRoundedRectangle(&rail_fg, &self.accent_brush);
             }
 
             self.d2d_ctx.EndDraw(None, None)?;
-            self.swap_chain.Present(0, windows::Win32::Graphics::Dxgi::DXGI_PRESENT(0)).ok()?;
+            self.swap_chain
+                .Present(0, windows::Win32::Graphics::Dxgi::DXGI_PRESENT(0))
+                .ok()?;
         }
 
         Ok(())
@@ -1188,21 +1399,23 @@ unsafe fn measure_wrapped_height(
     fmt: &IDWriteTextFormat,
     text: &str,
     max_width: f32,
-) -> f32 { unsafe {
-    if text.trim().is_empty() {
-        return 0.0;
+) -> f32 {
+    unsafe {
+        if text.trim().is_empty() {
+            return 0.0;
+        }
+        let wide: Vec<u16> = text.encode_utf16().collect();
+        let Ok(layout) = dwrite.CreateTextLayout(&wide, fmt, max_width.max(120.0), 400.0) else {
+            return 28.0;
+        };
+        let mut metrics = DWRITE_TEXT_METRICS::default();
+        if layout.GetMetrics(&mut metrics).is_ok() {
+            metrics.height.ceil()
+        } else {
+            28.0
+        }
     }
-    let wide: Vec<u16> = text.encode_utf16().collect();
-    let Ok(layout) = dwrite.CreateTextLayout(&wide, fmt, max_width.max(120.0), 400.0) else {
-        return 28.0;
-    };
-    let mut metrics = DWRITE_TEXT_METRICS::default();
-    if layout.GetMetrics(&mut metrics).is_ok() {
-        metrics.height.ceil()
-    } else {
-        28.0
-    }
-}}
+}
 
 unsafe fn draw_text_line(
     ctx: &ID2D1DeviceContext,
@@ -1210,17 +1423,19 @@ unsafe fn draw_text_line(
     format: &IDWriteTextFormat,
     rect: &D2D_RECT_F,
     brush: &ID2D1SolidColorBrush,
-) { unsafe {
-    let wide: Vec<u16> = text.encode_utf16().collect();
-    ctx.DrawText(
-        &wide,
-        format,
-        rect,
-        brush,
-        D2D1_DRAW_TEXT_OPTIONS_CLIP,
-        DWRITE_MEASURING_MODE_NATURAL,
-    );
-}}
+) {
+    unsafe {
+        let wide: Vec<u16> = text.encode_utf16().collect();
+        ctx.DrawText(
+            &wide,
+            format,
+            rect,
+            brush,
+            D2D1_DRAW_TEXT_OPTIONS_CLIP,
+            DWRITE_MEASURING_MODE_NATURAL,
+        );
+    }
+}
 
 unsafe fn fill_lyrics_triangle(
     factory: &ID2D1Factory1,
@@ -1229,19 +1444,21 @@ unsafe fn fill_lyrics_triangle(
     p2: D2D_POINT_2F,
     p3: D2D_POINT_2F,
     brush: &ID2D1SolidColorBrush,
-) { unsafe {
-    if let Ok(geom) = factory.CreatePathGeometry() {
-        let geom: ID2D1PathGeometry = geom.into();
-        if let Ok(sink) = geom.Open() {
-            sink.BeginFigure(p1, D2D1_FIGURE_BEGIN_FILLED);
-            sink.AddLines(&[p2, p3]);
-            sink.EndFigure(D2D1_FIGURE_END_CLOSED);
-            if sink.Close().is_ok() {
-                ctx.FillGeometry(&geom, brush, None);
+) {
+    unsafe {
+        if let Ok(geom) = factory.CreatePathGeometry() {
+            let geom: ID2D1PathGeometry = geom.into();
+            if let Ok(sink) = geom.Open() {
+                sink.BeginFigure(p1, D2D1_FIGURE_BEGIN_FILLED);
+                sink.AddLines(&[p2, p3]);
+                sink.EndFigure(D2D1_FIGURE_END_CLOSED);
+                if sink.Close().is_ok() {
+                    ctx.FillGeometry(&geom, brush, None);
+                }
             }
         }
     }
-}}
+}
 
 unsafe fn draw_lyrics_pin_icon(
     ctx: &ID2D1DeviceContext,
@@ -1249,22 +1466,24 @@ unsafe fn draw_lyrics_pin_icon(
     cy: f32,
     pinned: bool,
     brush: &ID2D1SolidColorBrush,
-) { unsafe {
-    let angle = if pinned { 0.0f32 } else { 0.72f32 };
-    let (sin_a, cos_a) = angle.sin_cos();
-    let p = |dx: f32, dy: f32| D2D_POINT_2F {
-        X: cx + dx * cos_a - dy * sin_a,
-        Y: cy + dx * sin_a + dy * cos_a,
-    };
-    ctx.DrawLine(p(-3.0, -4.4), p(3.0, -4.4), brush, 1.5, None);
-    ctx.DrawLine(p(-1.4, -4.2), p(-1.4, 0.2), brush, 1.3, None);
-    ctx.DrawLine(p(1.4, -4.2), p(1.4, 0.2), brush, 1.3, None);
-    if pinned {
-        ctx.DrawLine(p(0.0, -4.2), p(0.0, 0.2), brush, 1.7, None);
+) {
+    unsafe {
+        let angle = if pinned { 0.0f32 } else { 0.72f32 };
+        let (sin_a, cos_a) = angle.sin_cos();
+        let p = |dx: f32, dy: f32| D2D_POINT_2F {
+            X: cx + dx * cos_a - dy * sin_a,
+            Y: cy + dx * sin_a + dy * cos_a,
+        };
+        ctx.DrawLine(p(-3.0, -4.4), p(3.0, -4.4), brush, 1.5, None);
+        ctx.DrawLine(p(-1.4, -4.2), p(-1.4, 0.2), brush, 1.3, None);
+        ctx.DrawLine(p(1.4, -4.2), p(1.4, 0.2), brush, 1.3, None);
+        if pinned {
+            ctx.DrawLine(p(0.0, -4.2), p(0.0, 0.2), brush, 1.7, None);
+        }
+        ctx.DrawLine(p(-3.8, 0.5), p(3.8, 0.5), brush, 1.5, None);
+        ctx.DrawLine(p(0.0, 0.7), p(0.0, 5.0), brush, 1.3, None);
     }
-    ctx.DrawLine(p(-3.8, 0.5), p(3.8, 0.5), brush, 1.5, None);
-    ctx.DrawLine(p(0.0, 0.7), p(0.0, 5.0), brush, 1.3, None);
-}}
+}
 
 fn create_lyrics_hwnd(
     width_px: i32,
@@ -1337,12 +1556,14 @@ fn create_lyrics_hwnd(
     }
 }
 
-unsafe fn persist_lyrics_position(hwnd: HWND) { unsafe {
-    let mut rect = RECT::default();
-    if GetWindowRect(hwnd, &mut rect).is_ok() {
-        crate::config::VeloConfig::save_widget_position("lyrics", rect.left, rect.top);
+unsafe fn persist_lyrics_position(hwnd: HWND) {
+    unsafe {
+        let mut rect = RECT::default();
+        if GetWindowRect(hwnd, &mut rect).is_ok() {
+            crate::config::VeloConfig::save_widget_position("lyrics", rect.left, rect.top);
+        }
     }
-}}
+}
 
 fn slider_pct_from_x(local_x: i32, win_w: i32) -> i32 {
     let track_left = (win_w as f32) - 186.0;
@@ -1384,130 +1605,138 @@ unsafe extern "system" fn lyrics_wnd_proc(
     msg: u32,
     wparam: WPARAM,
     lparam: LPARAM,
-) -> LRESULT { unsafe {
-    match msg {
-        WM_MOUSEACTIVATE => LRESULT(MA_NOACTIVATE as isize),
-        WM_SETCURSOR => {
-            if !LYRICS_WINDOW_LOCKED.load(Ordering::SeqCst)
-                && !LYRICS_ALWAYS_ON_TOP.load(Ordering::SeqCst)
-            {
-                if LYRICS_RESIZING_W.load(Ordering::SeqCst) {
-                    if let Ok(cur) = LoadCursorW(None, IDC_SIZEWE) {
-                        SetCursor(Some(cur));
-                        return LRESULT(1);
-                    }
-                }
-                let mut pt = POINT::default();
-                let mut rect = RECT::default();
-                if GetCursorPos(&mut pt).is_ok() && GetWindowRect(hwnd, &mut rect).is_ok() {
-                    let lx = pt.x - rect.left;
-                    let w = LYRICS_WIN_WIDTH.load(Ordering::SeqCst);
-                    if is_on_lyrics_right_edge(lx, w) {
+) -> LRESULT {
+    unsafe {
+        match msg {
+            WM_MOUSEACTIVATE => LRESULT(MA_NOACTIVATE as isize),
+            WM_SETCURSOR => {
+                if !LYRICS_WINDOW_LOCKED.load(Ordering::SeqCst)
+                    && !LYRICS_ALWAYS_ON_TOP.load(Ordering::SeqCst)
+                {
+                    if LYRICS_RESIZING_W.load(Ordering::SeqCst) {
                         if let Ok(cur) = LoadCursorW(None, IDC_SIZEWE) {
                             SetCursor(Some(cur));
                             return LRESULT(1);
                         }
                     }
-                }
-            }
-            DefWindowProcW(hwnd, msg, wparam, lparam)
-        }
-        WM_LBUTTONDOWN => {
-            let lx = (lparam.0 & 0xFFFF) as i16 as i32;
-            let ly = ((lparam.0 >> 16) & 0xFFFF) as i16 as i32;
-            let w = LYRICS_WIN_WIDTH.load(Ordering::SeqCst);
-            if let Some(btn) = hit_lyrics_control(lx, ly, w) {
-                match btn {
-                    10 => LYRICS_MEDIA_CMD.store(1, Ordering::SeqCst),
-                    11 => LYRICS_MEDIA_CMD.store(2, Ordering::SeqCst),
-                    12 => LYRICS_MEDIA_CMD.store(3, Ordering::SeqCst),
-                    0 => {
-                        let _ = SetCapture(hwnd);
-                        LYRICS_SLIDER_DRAGGING.store(true, Ordering::SeqCst);
-                        LYRICS_SLIDER_OPACITY_PCT.store(slider_pct_from_x(lx, w), Ordering::SeqCst);
+                    let mut pt = POINT::default();
+                    let mut rect = RECT::default();
+                    if GetCursorPos(&mut pt).is_ok() && GetWindowRect(hwnd, &mut rect).is_ok() {
+                        let lx = pt.x - rect.left;
+                        let w = LYRICS_WIN_WIDTH.load(Ordering::SeqCst);
+                        if is_on_lyrics_right_edge(lx, w) {
+                            if let Ok(cur) = LoadCursorW(None, IDC_SIZEWE) {
+                                SetCursor(Some(cur));
+                                return LRESULT(1);
+                            }
+                        }
                     }
-                    1 => LYRICS_BTN_TOGGLE_TOP.store(true, Ordering::SeqCst),
-                    _ => LYRICS_BTN_CYCLE_POS.store(true, Ordering::SeqCst),
                 }
-                return LRESULT(0);
+                DefWindowProcW(hwnd, msg, wparam, lparam)
             }
-            if !LYRICS_WINDOW_LOCKED.load(Ordering::SeqCst)
-                && !LYRICS_ALWAYS_ON_TOP.load(Ordering::SeqCst)
-            {
-                if is_on_lyrics_right_edge(lx, w) {
-                    let _ = SetCapture(hwnd);
-                    LYRICS_RESIZING_W.store(true, Ordering::SeqCst);
+            WM_LBUTTONDOWN => {
+                let lx = (lparam.0 & 0xFFFF) as i16 as i32;
+                let ly = ((lparam.0 >> 16) & 0xFFFF) as i16 as i32;
+                let w = LYRICS_WIN_WIDTH.load(Ordering::SeqCst);
+                if let Some(btn) = hit_lyrics_control(lx, ly, w) {
+                    match btn {
+                        10 => LYRICS_MEDIA_CMD.store(1, Ordering::SeqCst),
+                        11 => LYRICS_MEDIA_CMD.store(2, Ordering::SeqCst),
+                        12 => LYRICS_MEDIA_CMD.store(3, Ordering::SeqCst),
+                        0 => {
+                            let _ = SetCapture(hwnd);
+                            LYRICS_SLIDER_DRAGGING.store(true, Ordering::SeqCst);
+                            LYRICS_SLIDER_OPACITY_PCT
+                                .store(slider_pct_from_x(lx, w), Ordering::SeqCst);
+                        }
+                        1 => LYRICS_BTN_TOGGLE_TOP.store(true, Ordering::SeqCst),
+                        _ => LYRICS_BTN_CYCLE_POS.store(true, Ordering::SeqCst),
+                    }
                     return LRESULT(0);
                 }
-                let _ = ReleaseCapture();
-                let _ = SendMessageW(hwnd, WM_NCLBUTTONDOWN, Some(WPARAM(HTCAPTION as usize)), Some(LPARAM(0)));
-                persist_lyrics_position(hwnd);
+                if !LYRICS_WINDOW_LOCKED.load(Ordering::SeqCst)
+                    && !LYRICS_ALWAYS_ON_TOP.load(Ordering::SeqCst)
+                {
+                    if is_on_lyrics_right_edge(lx, w) {
+                        let _ = SetCapture(hwnd);
+                        LYRICS_RESIZING_W.store(true, Ordering::SeqCst);
+                        return LRESULT(0);
+                    }
+                    let _ = ReleaseCapture();
+                    let _ = SendMessageW(
+                        hwnd,
+                        WM_NCLBUTTONDOWN,
+                        Some(WPARAM(HTCAPTION as usize)),
+                        Some(LPARAM(0)),
+                    );
+                    persist_lyrics_position(hwnd);
+                }
+                LRESULT(0)
             }
-            LRESULT(0)
-        }
-        WM_MOUSEMOVE => {
-            if LYRICS_SLIDER_DRAGGING.load(Ordering::SeqCst) {
-                let lx = (lparam.0 & 0xFFFF) as i16 as i32;
-                let w = LYRICS_WIN_WIDTH.load(Ordering::SeqCst);
-                LYRICS_SLIDER_OPACITY_PCT.store(slider_pct_from_x(lx, w), Ordering::SeqCst);
-                return LRESULT(0);
-            }
-            if LYRICS_RESIZING_W.load(Ordering::SeqCst) {
-                let lx = (lparam.0 & 0xFFFF) as i16 as i32;
-                let new_w = lx.clamp(LYRICS_MIN_WIDTH_PX, LYRICS_MAX_WIDTH_PX);
-                LYRICS_RESIZE_TARGET_W.store(new_w, Ordering::SeqCst);
-                return LRESULT(0);
-            }
-            DefWindowProcW(hwnd, msg, wparam, lparam)
-        }
-        WM_LBUTTONUP => {
-            if LYRICS_SLIDER_DRAGGING.swap(false, Ordering::SeqCst) {
-                let _ = ReleaseCapture();
-                LYRICS_SLIDER_COMMIT.store(true, Ordering::SeqCst);
-                return LRESULT(0);
-            }
-            if LYRICS_RESIZING_W.swap(false, Ordering::SeqCst) {
-                let _ = ReleaseCapture();
-                LYRICS_RESIZE_COMMIT.store(true, Ordering::SeqCst);
-                return LRESULT(0);
-            }
-            DefWindowProcW(hwnd, msg, wparam, lparam)
-        }
-        WM_CAPTURECHANGED => {
-            if LYRICS_SLIDER_DRAGGING.swap(false, Ordering::SeqCst) {
-                LYRICS_SLIDER_COMMIT.store(true, Ordering::SeqCst);
-            }
-            if LYRICS_RESIZING_W.swap(false, Ordering::SeqCst) {
-                LYRICS_RESIZE_COMMIT.store(true, Ordering::SeqCst);
-            }
-            DefWindowProcW(hwnd, msg, wparam, lparam)
-        }
-        WM_EXITSIZEMOVE => {
-            persist_lyrics_position(hwnd);
-            LRESULT(0)
-        }
-        WM_NCHITTEST => {
-            if !LYRICS_WINDOW_LOCKED.load(Ordering::SeqCst) {
-                let sx = (lparam.0 & 0xFFFF) as i16 as i32;
-                let sy = ((lparam.0 >> 16) & 0xFFFF) as i16 as i32;
-                let mut rect = RECT::default();
-                if GetWindowRect(hwnd, &mut rect).is_ok() {
-                    let lx = sx - rect.left;
-                    let ly = sy - rect.top;
+            WM_MOUSEMOVE => {
+                if LYRICS_SLIDER_DRAGGING.load(Ordering::SeqCst) {
+                    let lx = (lparam.0 & 0xFFFF) as i16 as i32;
                     let w = LYRICS_WIN_WIDTH.load(Ordering::SeqCst);
-                    if hit_lyrics_control(lx, ly, w).is_some()
-                        || (!LYRICS_ALWAYS_ON_TOP.load(Ordering::SeqCst)
-                            && is_on_lyrics_right_edge(lx, w))
-                    {
-                        return LRESULT(HTCLIENT as isize);
+                    LYRICS_SLIDER_OPACITY_PCT.store(slider_pct_from_x(lx, w), Ordering::SeqCst);
+                    return LRESULT(0);
+                }
+                if LYRICS_RESIZING_W.load(Ordering::SeqCst) {
+                    let lx = (lparam.0 & 0xFFFF) as i16 as i32;
+                    let new_w = lx.clamp(LYRICS_MIN_WIDTH_PX, LYRICS_MAX_WIDTH_PX);
+                    LYRICS_RESIZE_TARGET_W.store(new_w, Ordering::SeqCst);
+                    return LRESULT(0);
+                }
+                DefWindowProcW(hwnd, msg, wparam, lparam)
+            }
+            WM_LBUTTONUP => {
+                if LYRICS_SLIDER_DRAGGING.swap(false, Ordering::SeqCst) {
+                    let _ = ReleaseCapture();
+                    LYRICS_SLIDER_COMMIT.store(true, Ordering::SeqCst);
+                    return LRESULT(0);
+                }
+                if LYRICS_RESIZING_W.swap(false, Ordering::SeqCst) {
+                    let _ = ReleaseCapture();
+                    LYRICS_RESIZE_COMMIT.store(true, Ordering::SeqCst);
+                    return LRESULT(0);
+                }
+                DefWindowProcW(hwnd, msg, wparam, lparam)
+            }
+            WM_CAPTURECHANGED => {
+                if LYRICS_SLIDER_DRAGGING.swap(false, Ordering::SeqCst) {
+                    LYRICS_SLIDER_COMMIT.store(true, Ordering::SeqCst);
+                }
+                if LYRICS_RESIZING_W.swap(false, Ordering::SeqCst) {
+                    LYRICS_RESIZE_COMMIT.store(true, Ordering::SeqCst);
+                }
+                DefWindowProcW(hwnd, msg, wparam, lparam)
+            }
+            WM_EXITSIZEMOVE => {
+                persist_lyrics_position(hwnd);
+                LRESULT(0)
+            }
+            WM_NCHITTEST => {
+                if !LYRICS_WINDOW_LOCKED.load(Ordering::SeqCst) {
+                    let sx = (lparam.0 & 0xFFFF) as i16 as i32;
+                    let sy = ((lparam.0 >> 16) & 0xFFFF) as i16 as i32;
+                    let mut rect = RECT::default();
+                    if GetWindowRect(hwnd, &mut rect).is_ok() {
+                        let lx = sx - rect.left;
+                        let ly = sy - rect.top;
+                        let w = LYRICS_WIN_WIDTH.load(Ordering::SeqCst);
+                        if hit_lyrics_control(lx, ly, w).is_some()
+                            || (!LYRICS_ALWAYS_ON_TOP.load(Ordering::SeqCst)
+                                && is_on_lyrics_right_edge(lx, w))
+                        {
+                            return LRESULT(HTCLIENT as isize);
+                        }
+                    }
+                    if !LYRICS_ALWAYS_ON_TOP.load(Ordering::SeqCst) {
+                        return LRESULT(HTCAPTION as isize);
                     }
                 }
-                if !LYRICS_ALWAYS_ON_TOP.load(Ordering::SeqCst) {
-                    return LRESULT(HTCAPTION as isize);
-                }
+                DefWindowProcW(hwnd, msg, wparam, lparam)
             }
-            DefWindowProcW(hwnd, msg, wparam, lparam)
+            _ => DefWindowProcW(hwnd, msg, wparam, lparam),
         }
-        _ => DefWindowProcW(hwnd, msg, wparam, lparam),
     }
-}}
+}

@@ -1,4 +1,4 @@
-use crate::lyrics::{active_and_next_at, fetch_synced_lyrics_winhttp, LyricLine};
+use crate::lyrics::{LyricLine, active_and_next_at, fetch_synced_lyrics_winhttp};
 use std::sync::atomic::{AtomicI32, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Arc, Mutex};
@@ -10,7 +10,7 @@ use windows::Media::Control::{
     GlobalSystemMediaTransportControlsSessionPlaybackStatus,
 };
 use windows::Storage::Streams::DataReader;
-use windows::Win32::System::Com::{CoInitializeEx, COINIT_MULTITHREADED};
+use windows::Win32::System::Com::{COINIT_MULTITHREADED, CoInitializeEx};
 use windows::Win32::System::SystemInformation::GetSystemTimeAsFileTime;
 
 /// Live snapshot of the active Windows 11 media session (Spotify, Edge, Chrome, Apple Music, etc.)
@@ -114,11 +114,7 @@ impl SmtcController {
     /// Returns a millisecond-accurate interpolated snapshot using monotonic clock interpolation
     /// + user sync offset so the Top Notch and Always-On-Top Lyrics Bar stay frame-locked to the song.
     pub fn snapshot(&self) -> MediaSnapshot {
-        let mut snap = self
-            .state
-            .lock()
-            .map(|s| s.clone())
-            .unwrap_or_default();
+        let mut snap = self.state.lock().map(|s| s.clone()).unwrap_or_default();
 
         let offset_secs = self.sync_offset_ms.load(Ordering::SeqCst) as f64 / 1000.0;
         let live_pos = if snap.playing {
@@ -208,19 +204,25 @@ fn run_smtc_worker(state: Arc<Mutex<MediaSnapshot>>, cmd_rx: Receiver<MediaComma
                         .EndTime()
                         .map(|t| t.Duration as f64 / 10_000_000.0)
                         .unwrap_or(0.0);
-                    let upd = tl
-                        .LastUpdatedTime()
-                        .map(|dt| dt.UniversalTime)
-                        .unwrap_or(0);
+                    let upd = tl.LastUpdatedTime().map(|dt| dt.UniversalTime).unwrap_or(0);
                     (pos.max(0.0), end.max(0.0), upd)
                 })
                 .unwrap_or((0.0, 0.0, 0));
 
             if let Ok(props_op) = s.TryGetMediaPropertiesAsync() {
                 if let Ok(props) = props_op.join() {
-                    let title = props.Title().map(|v| v.to_string_lossy()).unwrap_or_default();
-                    let artist = props.Artist().map(|v| v.to_string_lossy()).unwrap_or_default();
-                    let album = props.AlbumTitle().map(|v| v.to_string_lossy()).unwrap_or_default();
+                    let title = props
+                        .Title()
+                        .map(|v| v.to_string_lossy())
+                        .unwrap_or_default();
+                    let artist = props
+                        .Artist()
+                        .map(|v| v.to_string_lossy())
+                        .unwrap_or_default();
+                    let album = props
+                        .AlbumTitle()
+                        .map(|v| v.to_string_lossy())
+                        .unwrap_or_default();
                     let track_key = format!("{}::{}::{}", artist, title, album);
 
                     let track_changed = track_key != last_track_key && !title.is_empty();
@@ -337,7 +339,9 @@ fn pick_preferred_session(
                 let is_playing = session
                     .GetPlaybackInfo()
                     .and_then(|p| p.PlaybackStatus())
-                    .map(|st| st == GlobalSystemMediaTransportControlsSessionPlaybackStatus::Playing)
+                    .map(|st| {
+                        st == GlobalSystemMediaTransportControlsSessionPlaybackStatus::Playing
+                    })
                     .unwrap_or(false);
                 if is_playing {
                     return Some(session);

@@ -1,10 +1,10 @@
 use crate::argus_backend::{
+    AppGroupRow, ArgusSampler, DriveInfo, FileLockEntry, HistorySnapshot, NetConnEntry,
+    ProcessEntry, ProcessPriority, ServiceEntry, ServiceState, StartupEntry, StartupScope,
     build_app_groups, build_process_tree, control_service_action, current_hhmmss,
     inspect_file_locks, kill_process_tree, sample_drives, sample_network_connections,
     sample_services, sample_startup_entries, set_process_eco_mode, set_process_priority,
-    terminate_pid, toggle_startup_entry, AppGroupRow, ArgusSampler, DriveInfo, FileLockEntry,
-    HistorySnapshot, NetConnEntry, ProcessEntry, ProcessPriority, ServiceEntry, ServiceState,
-    StartupEntry, StartupScope,
+    terminate_pid, toggle_startup_entry,
 };
 use crate::config::{PinnedAppEntry, VeloConfig};
 use crate::dock_window;
@@ -17,22 +17,19 @@ use std::sync::atomic::{AtomicBool, AtomicI32, Ordering};
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
-use windows::core::w;
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
-use windows::Win32::Graphics::Direct2D::Common::{D2D1_COLOR_F, D2D_RECT_F};
-use windows_numerics::Vector2 as D2D_POINT_2F;
+use windows::Win32::Graphics::Direct2D::Common::{D2D_RECT_F, D2D1_COLOR_F};
 use windows::Win32::Graphics::Direct2D::{
-    ID2D1DeviceContext, ID2D1SolidColorBrush, D2D1_DRAW_TEXT_OPTIONS_CLIP, D2D1_ROUNDED_RECT,
+    D2D1_DRAW_TEXT_OPTIONS_CLIP, D2D1_ROUNDED_RECT, ID2D1DeviceContext, ID2D1SolidColorBrush,
 };
 use windows::Win32::Graphics::DirectComposition::{IDCompositionTarget, IDCompositionVisual};
 use windows::Win32::Graphics::DirectWrite::{
-    IDWriteTextFormat, DWRITE_FONT_STRETCH_NORMAL, DWRITE_FONT_STYLE_NORMAL,
-    DWRITE_FONT_WEIGHT_BOLD, DWRITE_FONT_WEIGHT_NORMAL, DWRITE_FONT_WEIGHT_SEMI_BOLD,
-    DWRITE_MEASURING_MODE_NATURAL, DWRITE_PARAGRAPH_ALIGNMENT_CENTER,
-    DWRITE_TEXT_ALIGNMENT_CENTER, DWRITE_TEXT_ALIGNMENT_LEADING, DWRITE_TEXT_ALIGNMENT_TRAILING,
-    DWRITE_WORD_WRAPPING_NO_WRAP,
+    DWRITE_FONT_STRETCH_NORMAL, DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_WEIGHT_BOLD,
+    DWRITE_FONT_WEIGHT_NORMAL, DWRITE_FONT_WEIGHT_SEMI_BOLD, DWRITE_MEASURING_MODE_NATURAL,
+    DWRITE_PARAGRAPH_ALIGNMENT_CENTER, DWRITE_TEXT_ALIGNMENT_CENTER, DWRITE_TEXT_ALIGNMENT_LEADING,
+    DWRITE_TEXT_ALIGNMENT_TRAILING, DWRITE_WORD_WRAPPING_NO_WRAP, IDWriteTextFormat,
 };
-use windows::Win32::Graphics::Dxgi::{IDXGISwapChain1, DXGI_PRESENT};
+use windows::Win32::Graphics::Dxgi::{DXGI_PRESENT, IDXGISwapChain1};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     GetKeyState, ReleaseCapture, SetFocus, VK_BACK, VK_CONTROL, VK_DOWN, VK_ESCAPE, VK_RETURN,
@@ -40,12 +37,14 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
 };
 use windows::Win32::UI::Shell::{DragAcceptFiles, DragFinish, DragQueryFileW, HDROP};
 use windows::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, DefWindowProcW, GetSystemMetrics, GetWindowRect, RegisterClassExW,
-    SendMessageW, SetForegroundWindow, ShowWindow, HMENU, HTCAPTION, SM_CXSCREEN, SM_CYSCREEN,
-    SW_HIDE, SW_SHOW, WM_CHAR, WM_DROPFILES, WM_KEYDOWN, WM_LBUTTONDOWN, WM_MOUSEWHEEL,
-    WM_NCLBUTTONDOWN, WNDCLASSEXW, WS_EX_NOREDIRECTIONBITMAP, WS_EX_TOOLWINDOW, WS_EX_TOPMOST,
-    WS_POPUP,
+    CreateWindowExW, DefWindowProcW, GetSystemMetrics, GetWindowRect, HMENU, HTCAPTION,
+    RegisterClassExW, SM_CXSCREEN, SM_CYSCREEN, SW_HIDE, SW_SHOW, SendMessageW,
+    SetForegroundWindow, ShowWindow, WM_CHAR, WM_DROPFILES, WM_KEYDOWN, WM_LBUTTONDOWN,
+    WM_MOUSEWHEEL, WM_NCLBUTTONDOWN, WNDCLASSEXW, WS_EX_NOREDIRECTIONBITMAP, WS_EX_TOOLWINDOW,
+    WS_EX_TOPMOST, WS_POPUP,
 };
+use windows::core::w;
+use windows_numerics::Vector2 as D2D_POINT_2F;
 
 const HISTORY_LEN: usize = 300;
 const ROW_H: f32 = 28.0;
@@ -263,51 +262,111 @@ impl ArgusWindow {
                 gpu.create_composition_surface(hwnd, win_w as u32, win_h as u32)?;
 
             let bg_brush = d2d_ctx.CreateSolidColorBrush(
-                &D2D1_COLOR_F { r: 0.055, g: 0.067, b: 0.094, a: 0.96 },
+                &D2D1_COLOR_F {
+                    r: 0.055,
+                    g: 0.067,
+                    b: 0.094,
+                    a: 0.96,
+                },
                 None,
             )?;
             let card_brush = d2d_ctx.CreateSolidColorBrush(
-                &D2D1_COLOR_F { r: 0.086, g: 0.102, b: 0.141, a: 0.95 },
+                &D2D1_COLOR_F {
+                    r: 0.086,
+                    g: 0.102,
+                    b: 0.141,
+                    a: 0.95,
+                },
                 None,
             )?;
             let row_alt_brush = d2d_ctx.CreateSolidColorBrush(
-                &D2D1_COLOR_F { r: 1.0, g: 1.0, b: 1.0, a: 0.03 },
+                &D2D1_COLOR_F {
+                    r: 1.0,
+                    g: 1.0,
+                    b: 1.0,
+                    a: 0.03,
+                },
                 None,
             )?;
             let row_sel_brush = d2d_ctx.CreateSolidColorBrush(
-                &D2D1_COLOR_F { r: 0.376, g: 0.804, b: 1.0, a: 0.18 },
+                &D2D1_COLOR_F {
+                    r: 0.376,
+                    g: 0.804,
+                    b: 1.0,
+                    a: 0.18,
+                },
                 None,
             )?;
             let rim_brush = d2d_ctx.CreateSolidColorBrush(
-                &D2D1_COLOR_F { r: 1.0, g: 1.0, b: 1.0, a: 0.12 },
+                &D2D1_COLOR_F {
+                    r: 1.0,
+                    g: 1.0,
+                    b: 1.0,
+                    a: 0.12,
+                },
                 None,
             )?;
             let accent_brush = d2d_ctx.CreateSolidColorBrush(
-                &D2D1_COLOR_F { r: 0.376, g: 0.804, b: 1.0, a: 1.0 },
+                &D2D1_COLOR_F {
+                    r: 0.376,
+                    g: 0.804,
+                    b: 1.0,
+                    a: 1.0,
+                },
                 None,
             )?;
             let accent_dim_brush = d2d_ctx.CreateSolidColorBrush(
-                &D2D1_COLOR_F { r: 0.376, g: 0.804, b: 1.0, a: 0.22 },
+                &D2D1_COLOR_F {
+                    r: 0.376,
+                    g: 0.804,
+                    b: 1.0,
+                    a: 0.22,
+                },
                 None,
             )?;
             let green_brush = d2d_ctx.CreateSolidColorBrush(
-                &D2D1_COLOR_F { r: 0.28, g: 0.85, b: 0.56, a: 1.0 },
+                &D2D1_COLOR_F {
+                    r: 0.28,
+                    g: 0.85,
+                    b: 0.56,
+                    a: 1.0,
+                },
                 None,
             )?;
             let amber_brush = d2d_ctx.CreateSolidColorBrush(
-                &D2D1_COLOR_F { r: 0.98, g: 0.72, b: 0.24, a: 1.0 },
+                &D2D1_COLOR_F {
+                    r: 0.98,
+                    g: 0.72,
+                    b: 0.24,
+                    a: 1.0,
+                },
                 None,
             )?;
             let danger_brush = d2d_ctx.CreateSolidColorBrush(
-                &D2D1_COLOR_F { r: 0.98, g: 0.36, b: 0.42, a: 1.0 },
+                &D2D1_COLOR_F {
+                    r: 0.98,
+                    g: 0.36,
+                    b: 0.42,
+                    a: 1.0,
+                },
                 None,
             )?;
             let text_brush = d2d_ctx.CreateSolidColorBrush(
-                &D2D1_COLOR_F { r: 0.96, g: 0.97, b: 1.0, a: 1.0 },
+                &D2D1_COLOR_F {
+                    r: 0.96,
+                    g: 0.97,
+                    b: 1.0,
+                    a: 1.0,
+                },
                 None,
             )?;
             let muted_brush = d2d_ctx.CreateSolidColorBrush(
-                &D2D1_COLOR_F { r: 0.62, g: 0.68, b: 0.78, a: 1.0 },
+                &D2D1_COLOR_F {
+                    r: 0.62,
+                    g: 0.68,
+                    b: 0.78,
+                    a: 1.0,
+                },
                 None,
             )?;
 
@@ -384,7 +443,9 @@ impl ArgusWindow {
                 startup_items: Vec::new(),
                 lock_path: String::new(),
                 lock_results: Vec::new(),
-                lock_last_status: "Drop any file here or paste a path to check Windows Restart Manager locks.".to_string(),
+                lock_last_status:
+                    "Drop any file here or paste a path to check Windows Restart Manager locks."
+                        .to_string(),
                 last_sample_at: Instant::now() - Duration::from_secs(2),
                 last_heavy_refresh: Instant::now() - Duration::from_secs(10),
                 dirty: true,
@@ -466,7 +527,11 @@ impl ArgusWindow {
     fn text_field_active(&self) -> bool {
         matches!(
             self.active_tab,
-            ArgusTab::Processes | ArgusTab::Network | ArgusTab::Services | ArgusTab::Startup | ArgusTab::FileLocks
+            ArgusTab::Processes
+                | ArgusTab::Network
+                | ArgusTab::Services
+                | ArgusTab::Startup
+                | ArgusTab::FileLocks
         )
     }
 
@@ -482,7 +547,8 @@ impl ArgusWindow {
         let p = self.lock_path.trim().trim_matches('"').to_string();
         if p.is_empty() {
             self.lock_results.clear();
-            self.lock_last_status = "Enter or drop a file path to scan Windows Restart Manager locks.".to_string();
+            self.lock_last_status =
+                "Enter or drop a file path to scan Windows Restart Manager locks.".to_string();
             return;
         }
         match inspect_file_locks(&p) {
@@ -573,7 +639,11 @@ impl ArgusWindow {
                 }
                 ArgusKey::Char(ch) => {
                     if self.text_field_active() {
-                        let max_len = if self.active_tab == ArgusTab::FileLocks { 240 } else { 40 };
+                        let max_len = if self.active_tab == ArgusTab::FileLocks {
+                            240
+                        } else {
+                            40
+                        };
                         let buf = self.active_input_mut();
                         if buf.chars().count() < max_len {
                             buf.push(ch);
@@ -841,8 +911,8 @@ impl ArgusWindow {
             }
             ArgusHit::ScrubHistory(_pct_unused) => {
                 if !self.history.is_empty() {
-                    let frac = ((click_x - rect.left) / (rect.right - rect.left).max(1.0))
-                        .clamp(0.0, 1.0);
+                    let frac =
+                        ((click_x - rect.left) / (rect.right - rect.left).max(1.0)).clamp(0.0, 1.0);
                     let idx = ((frac * (self.history.len().saturating_sub(1)) as f32).round()
                         as usize)
                         .min(self.history.len() - 1);
@@ -975,12 +1045,18 @@ impl ArgusWindow {
 
         let mut win_rect = RECT::default();
         let (local_x, local_y) = if unsafe { GetWindowRect(self.hwnd, &mut win_rect).is_ok() } {
-            ((cursor.x - win_rect.left) as f32, (cursor.y - win_rect.top) as f32)
+            (
+                (cursor.x - win_rect.left) as f32,
+                (cursor.y - win_rect.top) as f32,
+            )
         } else {
             (-1.0, -1.0)
         };
 
-        let hover_idx = self.hits.iter().rposition(|(r, _)| point_in(local_x, local_y, *r));
+        let hover_idx = self
+            .hits
+            .iter()
+            .rposition(|(r, _)| point_in(local_x, local_y, *r));
         if !self.dirty && hover_idx == self.last_hover_idx {
             return Ok(());
         }
@@ -993,8 +1069,12 @@ impl ArgusWindow {
 
         unsafe {
             self.d2d_ctx.BeginDraw();
-            self.d2d_ctx
-                .Clear(Some(&D2D1_COLOR_F { r: 0.0, g: 0.0, b: 0.0, a: 0.0 }));
+            self.d2d_ctx.Clear(Some(&D2D1_COLOR_F {
+                r: 0.0,
+                g: 0.0,
+                b: 0.0,
+                a: 0.0,
+            }));
 
             let frame = D2D1_ROUNDED_RECT {
                 rect: D2D_RECT_F {
@@ -1007,13 +1087,19 @@ impl ArgusWindow {
                 radiusY: 18.0,
             };
             self.d2d_ctx.FillRoundedRectangle(&frame, &self.bg_brush);
-            self.d2d_ctx.DrawRoundedRectangle(&frame, &self.rim_brush, 1.0, None);
+            self.d2d_ctx
+                .DrawRoundedRectangle(&frame, &self.rim_brush, 1.0, None);
 
             // Header strip
             self.draw_text(
                 "ARGUS · WINDOWS SYSTEM MONITOR",
                 &self.title_fmt,
-                D2D_RECT_F { left: 22.0, top: 12.0, right: 440.0, bottom: 38.0 },
+                D2D_RECT_F {
+                    left: 22.0,
+                    top: 12.0,
+                    right: 440.0,
+                    bottom: 38.0,
+                },
                 &self.text_brush,
             );
             let sub = format!(
@@ -1028,7 +1114,12 @@ impl ArgusWindow {
             self.draw_text(
                 &sub,
                 &self.header_fmt,
-                D2D_RECT_F { left: 22.0, top: 36.0, right: w - 90.0, bottom: 54.0 },
+                D2D_RECT_F {
+                    left: 22.0,
+                    top: 36.0,
+                    right: w - 90.0,
+                    bottom: 54.0,
+                },
                 &self.muted_brush,
             );
 
@@ -1043,7 +1134,11 @@ impl ArgusWindow {
             self.draw_pill(
                 close_r,
                 8.0,
-                if close_hover { &self.danger_brush } else { &self.card_brush },
+                if close_hover {
+                    &self.danger_brush
+                } else {
+                    &self.card_brush
+                },
                 true,
             );
             self.draw_text("✕", &self.center_fmt, close_r, &self.text_brush);
@@ -1078,14 +1173,23 @@ impl ArgusWindow {
                 };
                 self.draw_pill(r, 9.0, bg, true);
                 if active {
-                    let rr = D2D1_ROUNDED_RECT { rect: r, radiusX: 9.0, radiusY: 9.0 };
-                    self.d2d_ctx.DrawRoundedRectangle(&rr, &self.accent_brush, 1.1, None);
+                    let rr = D2D1_ROUNDED_RECT {
+                        rect: r,
+                        radiusX: 9.0,
+                        radiusY: 9.0,
+                    };
+                    self.d2d_ctx
+                        .DrawRoundedRectangle(&rr, &self.accent_brush, 1.1, None);
                 }
                 self.draw_text(
                     label,
                     &self.center_fmt,
                     r,
-                    if active { &self.accent_brush } else { &self.text_brush },
+                    if active {
+                        &self.accent_brush
+                    } else {
+                        &self.text_brush
+                    },
                 );
                 self.hits.push((r, ArgusHit::Tab(tab)));
                 tx += tw + 8.0;
@@ -1095,7 +1199,12 @@ impl ArgusWindow {
                 self.draw_text(
                     msg,
                     &self.right_fmt,
-                    D2D_RECT_F { left: tx + 6.0, top: 60.0, right: w - 22.0, bottom: 88.0 },
+                    D2D_RECT_F {
+                        left: tx + 6.0,
+                        top: 60.0,
+                        right: w - 22.0,
+                        bottom: 88.0,
+                    },
                     &self.green_brush,
                 );
             }
@@ -1115,501 +1224,1178 @@ impl ArgusWindow {
         Ok(())
     }
 
-    unsafe fn render_overview(&mut self, local_x: f32, local_y: f32) { unsafe {
-        let w = self.win_w as f32;
-        let h = self.win_h as f32;
-        let gap = 12.0;
-        let card_w3 = (w - 44.0 - gap * 2.0) / 3.0;
-        let top1 = 98.0;
-        let card_h1 = 148.0;
+    unsafe fn render_overview(&mut self, local_x: f32, local_y: f32) {
+        unsafe {
+            let w = self.win_w as f32;
+            let h = self.win_h as f32;
+            let gap = 12.0;
+            let card_w3 = (w - 44.0 - gap * 2.0) / 3.0;
+            let top1 = 98.0;
+            let card_h1 = 148.0;
 
-        let snap = self.scrub_idx.and_then(|i| self.history.get(i)).cloned();
-        let cpu_pct = snap.as_ref().map(|s| s.cpu_pct).unwrap_or(self.vitals.cpu_load_percent);
-        let ram_pct = snap.as_ref().map(|s| s.ram_pct).unwrap_or(self.vitals.ram_load_percent as f32);
-        let gpu_pct = snap.as_ref().map(|s| s.gpu_pct).unwrap_or(self.gpu_pct);
-        let disk_r = snap.as_ref().map(|s| s.disk_read_mbs).unwrap_or(self.vitals.disk_read_mb_s);
-        let disk_w = snap.as_ref().map(|s| s.disk_write_mbs).unwrap_or(self.vitals.disk_write_mb_s);
-        let net_d = snap.as_ref().map(|s| s.net_down_mbps).unwrap_or(self.vitals.net_down_mbps);
-        let net_u = snap.as_ref().map(|s| s.net_up_mbps).unwrap_or(self.vitals.net_up_mbps);
+            let snap = self.scrub_idx.and_then(|i| self.history.get(i)).cloned();
+            let cpu_pct = snap
+                .as_ref()
+                .map(|s| s.cpu_pct)
+                .unwrap_or(self.vitals.cpu_load_percent);
+            let ram_pct = snap
+                .as_ref()
+                .map(|s| s.ram_pct)
+                .unwrap_or(self.vitals.ram_load_percent as f32);
+            let gpu_pct = snap.as_ref().map(|s| s.gpu_pct).unwrap_or(self.gpu_pct);
+            let disk_r = snap
+                .as_ref()
+                .map(|s| s.disk_read_mbs)
+                .unwrap_or(self.vitals.disk_read_mb_s);
+            let disk_w = snap
+                .as_ref()
+                .map(|s| s.disk_write_mbs)
+                .unwrap_or(self.vitals.disk_write_mb_s);
+            let net_d = snap
+                .as_ref()
+                .map(|s| s.net_down_mbps)
+                .unwrap_or(self.vitals.net_down_mbps);
+            let net_u = snap
+                .as_ref()
+                .map(|s| s.net_up_mbps)
+                .unwrap_or(self.vitals.net_up_mbps);
 
-        // 1. CPU Sparkline Card
-        let c1 = D2D_RECT_F { left: 22.0, top: top1, right: 22.0 + card_w3, bottom: top1 + card_h1 };
-        self.draw_pill(c1, 12.0, &self.card_brush, true);
-        self.draw_text("CPU LOAD", &self.header_fmt, D2D_RECT_F {
-            left: c1.left + 12.0, top: c1.top + 8.0, right: c1.right - 12.0, bottom: c1.top + 26.0,
-        }, &self.muted_brush);
-        self.draw_text(&format!("{:.1}%", cpu_pct), &self.big_num_fmt, D2D_RECT_F {
-            left: c1.left + 12.0, top: c1.top + 26.0, right: c1.left + 130.0, bottom: c1.top + 56.0,
-        }, &self.accent_brush);
-        self.draw_text(&format!("{} Threads", self.vitals.cpu_cores), &self.right_fmt, D2D_RECT_F {
-            left: c1.left + 120.0, top: c1.top + 8.0, right: c1.right - 12.0, bottom: c1.top + 26.0,
-        }, &self.muted_brush);
-        let cpu_vals: Vec<f32> = self.history.iter().map(|s| s.cpu_pct).collect();
-        let cpu_spark = D2D_RECT_F {
-            left: c1.left + 12.0, top: c1.top + 62.0, right: c1.right - 12.0, bottom: c1.bottom - 10.0,
-        };
-        self.draw_sparkline(cpu_spark, &cpu_vals, 100.0, &self.accent_brush, self.scrub_idx);
-        self.hits.push((cpu_spark, ArgusHit::ScrubHistory(0.0)));
-
-        // 2. GPU & Thermal Card
-        let c2 = D2D_RECT_F { left: c1.right + gap, top: top1, right: c1.right + gap + card_w3, bottom: top1 + card_h1 };
-        self.draw_pill(c2, 12.0, &self.card_brush, true);
-        self.draw_text("GPU UTILIZATION", &self.header_fmt, D2D_RECT_F {
-            left: c2.left + 12.0, top: c2.top + 8.0, right: c2.right - 12.0, bottom: c2.top + 26.0,
-        }, &self.muted_brush);
-        self.draw_text(&format!("{:.1}%", gpu_pct), &self.big_num_fmt, D2D_RECT_F {
-            left: c2.left + 12.0, top: c2.top + 26.0, right: c2.left + 140.0, bottom: c2.top + 56.0,
-        }, &self.amber_brush);
-        let pmode = match self.vitals.power_mode {
-            PowerMode::Efficiency => "Eco",
-            PowerMode::Balanced => "Balanced",
-            PowerMode::Performance => "Perf",
-        };
-        self.draw_text(&format!("Power: {}", pmode), &self.right_fmt, D2D_RECT_F {
-            left: c2.left + 120.0, top: c2.top + 8.0, right: c2.right - 12.0, bottom: c2.top + 26.0,
-        }, &self.muted_brush);
-        let gpu_vals: Vec<f32> = self.history.iter().map(|s| s.gpu_pct).collect();
-        let gpu_spark = D2D_RECT_F {
-            left: c2.left + 12.0, top: c2.top + 62.0, right: c2.right - 12.0, bottom: c2.bottom - 10.0,
-        };
-        self.draw_sparkline(gpu_spark, &gpu_vals, 100.0, &self.amber_brush, self.scrub_idx);
-        self.hits.push((gpu_spark, ArgusHit::ScrubHistory(0.0)));
-
-        // 3. Memory Sparkline Card
-        let c3 = D2D_RECT_F { left: c2.right + gap, top: top1, right: w - 22.0, bottom: top1 + card_h1 };
-        self.draw_pill(c3, 12.0, &self.card_brush, true);
-        self.draw_text("MEMORY USAGE", &self.header_fmt, D2D_RECT_F {
-            left: c3.left + 12.0, top: c3.top + 8.0, right: c3.right - 12.0, bottom: c3.top + 26.0,
-        }, &self.muted_brush);
-        self.draw_text(&format!("{:.0}%", ram_pct), &self.big_num_fmt, D2D_RECT_F {
-            left: c3.left + 12.0, top: c3.top + 26.0, right: c3.left + 120.0, bottom: c3.top + 56.0,
-        }, &self.green_brush);
-        self.draw_text(
-            &format!("{:.1}/{:.1} GB", self.vitals.ram_used_gb, self.vitals.ram_total_gb),
-            &self.right_fmt,
-            D2D_RECT_F { left: c3.left + 110.0, top: c3.top + 8.0, right: c3.right - 12.0, bottom: c3.top + 26.0 },
-            &self.muted_brush,
-        );
-        let ram_vals: Vec<f32> = self.history.iter().map(|s| s.ram_pct).collect();
-        let ram_spark = D2D_RECT_F {
-            left: c3.left + 12.0, top: c3.top + 62.0, right: c3.right - 12.0, bottom: c3.bottom - 10.0,
-        };
-        self.draw_sparkline(ram_spark, &ram_vals, 100.0, &self.green_brush, self.scrub_idx);
-        self.hits.push((ram_spark, ArgusHit::ScrubHistory(0.0)));
-
-        // Row 2: Per-Core CPU Grid | Drives & Disk/Net
-        let top2 = top1 + card_h1 + gap;
-        let card_h2 = 152.0;
-        let half_w = (w - 44.0 - gap) * 0.5;
-
-        // Per-Core CPU bars
-        let core_card = D2D_RECT_F { left: 22.0, top: top2, right: 22.0 + half_w, bottom: top2 + card_h2 };
-        self.draw_pill(core_card, 12.0, &self.card_brush, true);
-        self.draw_text("PER-CORE CPU", &self.header_fmt, D2D_RECT_F {
-            left: core_card.left + 12.0, top: core_card.top + 8.0, right: core_card.right - 12.0, bottom: core_card.top + 26.0,
-        }, &self.muted_brush);
-        let cores = snap
-            .as_ref()
-            .filter(|s| !s.core_loads.is_empty())
-            .map(|s| s.core_loads.clone())
-            .unwrap_or_else(|| self.core_loads.clone());
-        let cols = if cores.len() > 16 { 8 } else if cores.len() > 8 { 6 } else { 4 };
-        let col_gap = 6.0;
-        let inner_w = (core_card.right - core_card.left - 24.0) - (cols - 1) as f32 * col_gap;
-        let cell_w = (inner_w / cols as f32).max(20.0);
-        let rows_needed = (cores.len().max(1)).div_ceil(cols);
-        let row_h = ((core_card.bottom - core_card.top - 36.0) / rows_needed.max(1) as f32).min(24.0);
-        for (i, &val) in cores.iter().take(cols * 5).enumerate() {
-            let r = i / cols;
-            let c = i % cols;
-            let bx = core_card.left + 12.0 + c as f32 * (cell_w + col_gap);
-            let by = core_card.top + 30.0 + r as f32 * row_h;
-            let track = D2D_RECT_F { left: bx, top: by + 2.0, right: bx + cell_w, bottom: by + row_h - 4.0 };
-            self.draw_pill(track, 4.0, &self.row_alt_brush, false);
-            let fill_w = (cell_w * (val / 100.0).clamp(0.02, 1.0)).max(3.0);
-            let fill = D2D_RECT_F { left: track.left, top: track.top, right: track.left + fill_w, bottom: track.bottom };
-            let brush = if val > 80.0 {
-                &self.danger_brush
-            } else if val > 50.0 {
-                &self.amber_brush
-            } else {
-                &self.accent_brush
+            // 1. CPU Sparkline Card
+            let c1 = D2D_RECT_F {
+                left: 22.0,
+                top: top1,
+                right: 22.0 + card_w3,
+                bottom: top1 + card_h1,
             };
-            self.draw_pill(fill, 4.0, brush, false);
+            self.draw_pill(c1, 12.0, &self.card_brush, true);
             self.draw_text(
-                &format!("C{} {:.0}%", i, val),
+                "CPU LOAD",
                 &self.header_fmt,
-                D2D_RECT_F { left: track.left + 4.0, top: track.top, right: track.right - 2.0, bottom: track.bottom },
-                &self.text_brush,
-            );
-        }
-
-        // Logical Drives + Disk/Net Throughput
-        let drive_card = D2D_RECT_F { left: core_card.right + gap, top: top2, right: w - 22.0, bottom: top2 + card_h2 };
-        self.draw_pill(drive_card, 12.0, &self.card_brush, true);
-        self.draw_text("DRIVES & I/O", &self.header_fmt, D2D_RECT_F {
-            left: drive_card.left + 12.0, top: drive_card.top + 8.0, right: drive_card.left + 140.0, bottom: drive_card.top + 26.0,
-        }, &self.muted_brush);
-        self.draw_text(
-            &format!("Disk R {:.1} / W {:.1} MB/s  ·  Net ↓{:.1} / ↑{:.1} Mbps", disk_r, disk_w, net_d, net_u),
-            &self.right_fmt,
-            D2D_RECT_F { left: drive_card.left + 120.0, top: drive_card.top + 8.0, right: drive_card.right - 12.0, bottom: drive_card.top + 26.0 },
-            &self.accent_brush,
-        );
-        let mut dy = drive_card.top + 32.0;
-        for d in self.drives.iter().take(4) {
-            let label_r = D2D_RECT_F { left: drive_card.left + 12.0, top: dy, right: drive_card.left + 165.0, bottom: dy + 22.0 };
-            self.draw_text(&format!("{} ({})", d.letter, d.label), &self.body_fmt, label_r, &self.text_brush);
-            let bar_r = D2D_RECT_F { left: drive_card.left + 170.0, top: dy + 4.0, right: drive_card.right - 115.0, bottom: dy + 18.0 };
-            self.draw_pill(bar_r, 5.0, &self.row_alt_brush, false);
-            let fw = ((bar_r.right - bar_r.left) * (d.used_pct / 100.0).clamp(0.02, 1.0)).max(4.0);
-            let fill = D2D_RECT_F { left: bar_r.left, top: bar_r.top, right: bar_r.left + fw, bottom: bar_r.bottom };
-            let b = if d.used_pct > 88.0 { &self.danger_brush } else if d.used_pct > 70.0 { &self.amber_brush } else { &self.green_brush };
-            self.draw_pill(fill, 5.0, b, false);
-            self.draw_text(
-                &format!("{:.0}/{:.0} GB", d.used_gb, d.total_gb),
-                &self.right_fmt,
-                D2D_RECT_F { left: bar_r.right + 4.0, top: dy, right: drive_card.right - 12.0, bottom: dy + 22.0 },
+                D2D_RECT_F {
+                    left: c1.left + 12.0,
+                    top: c1.top + 8.0,
+                    right: c1.right - 12.0,
+                    bottom: c1.top + 26.0,
+                },
                 &self.muted_brush,
             );
-            dy += 28.0;
-        }
+            self.draw_text(
+                &format!("{:.1}%", cpu_pct),
+                &self.big_num_fmt,
+                D2D_RECT_F {
+                    left: c1.left + 12.0,
+                    top: c1.top + 26.0,
+                    right: c1.left + 130.0,
+                    bottom: c1.top + 56.0,
+                },
+                &self.accent_brush,
+            );
+            self.draw_text(
+                &format!("{} Threads", self.vitals.cpu_cores),
+                &self.right_fmt,
+                D2D_RECT_F {
+                    left: c1.left + 120.0,
+                    top: c1.top + 8.0,
+                    right: c1.right - 12.0,
+                    bottom: c1.top + 26.0,
+                },
+                &self.muted_brush,
+            );
+            let cpu_vals: Vec<f32> = self.history.iter().map(|s| s.cpu_pct).collect();
+            let cpu_spark = D2D_RECT_F {
+                left: c1.left + 12.0,
+                top: c1.top + 62.0,
+                right: c1.right - 12.0,
+                bottom: c1.bottom - 10.0,
+            };
+            self.draw_sparkline(
+                cpu_spark,
+                &cpu_vals,
+                100.0,
+                &self.accent_brush,
+                self.scrub_idx,
+            );
+            self.hits.push((cpu_spark, ArgusHit::ScrubHistory(0.0)));
 
-        // Row 3: Interactive Time-Travel Scrubber + Top Consumers
-        let top3 = top2 + card_h2 + gap;
-        let bot_card = D2D_RECT_F { left: 22.0, top: top3, right: w - 22.0, bottom: h - 20.0 };
-        self.draw_pill(bot_card, 12.0, &self.card_brush, true);
+            // 2. GPU & Thermal Card
+            let c2 = D2D_RECT_F {
+                left: c1.right + gap,
+                top: top1,
+                right: c1.right + gap + card_w3,
+                bottom: top1 + card_h1,
+            };
+            self.draw_pill(c2, 12.0, &self.card_brush, true);
+            self.draw_text(
+                "GPU UTILIZATION",
+                &self.header_fmt,
+                D2D_RECT_F {
+                    left: c2.left + 12.0,
+                    top: c2.top + 8.0,
+                    right: c2.right - 12.0,
+                    bottom: c2.top + 26.0,
+                },
+                &self.muted_brush,
+            );
+            self.draw_text(
+                &format!("{:.1}%", gpu_pct),
+                &self.big_num_fmt,
+                D2D_RECT_F {
+                    left: c2.left + 12.0,
+                    top: c2.top + 26.0,
+                    right: c2.left + 140.0,
+                    bottom: c2.top + 56.0,
+                },
+                &self.amber_brush,
+            );
+            let pmode = match self.vitals.power_mode {
+                PowerMode::Efficiency => "Eco",
+                PowerMode::Balanced => "Balanced",
+                PowerMode::Performance => "Perf",
+            };
+            self.draw_text(
+                &format!("Power: {}", pmode),
+                &self.right_fmt,
+                D2D_RECT_F {
+                    left: c2.left + 120.0,
+                    top: c2.top + 8.0,
+                    right: c2.right - 12.0,
+                    bottom: c2.top + 26.0,
+                },
+                &self.muted_brush,
+            );
+            let gpu_vals: Vec<f32> = self.history.iter().map(|s| s.gpu_pct).collect();
+            let gpu_spark = D2D_RECT_F {
+                left: c2.left + 12.0,
+                top: c2.top + 62.0,
+                right: c2.right - 12.0,
+                bottom: c2.bottom - 10.0,
+            };
+            self.draw_sparkline(
+                gpu_spark,
+                &gpu_vals,
+                100.0,
+                &self.amber_brush,
+                self.scrub_idx,
+            );
+            self.hits.push((gpu_spark, ArgusHit::ScrubHistory(0.0)));
 
-        let timeline_label = if let Some(idx) = self.scrub_idx {
-            let ago = self.history.len().saturating_sub(idx + 1);
-            let ts = snap.as_ref().map(|s| s.timestamp.as_str()).unwrap_or("--:--:--");
-            format!("TIME-TRAVEL SNAPSHOT  ·  {} ({}s ago)", ts, ago)
-        } else {
-            format!("TIME-TRAVEL HISTORY ({} / {}s buffer · click bar or sparkline to inspect)", self.history.len(), HISTORY_LEN)
-        };
-        self.draw_text(&timeline_label, &self.header_fmt, D2D_RECT_F {
-            left: bot_card.left + 12.0, top: bot_card.top + 8.0, right: bot_card.right - 96.0, bottom: bot_card.top + 26.0,
-        }, if self.scrub_idx.is_some() { &self.amber_brush } else { &self.muted_brush });
+            // 3. Memory Sparkline Card
+            let c3 = D2D_RECT_F {
+                left: c2.right + gap,
+                top: top1,
+                right: w - 22.0,
+                bottom: top1 + card_h1,
+            };
+            self.draw_pill(c3, 12.0, &self.card_brush, true);
+            self.draw_text(
+                "MEMORY USAGE",
+                &self.header_fmt,
+                D2D_RECT_F {
+                    left: c3.left + 12.0,
+                    top: c3.top + 8.0,
+                    right: c3.right - 12.0,
+                    bottom: c3.top + 26.0,
+                },
+                &self.muted_brush,
+            );
+            self.draw_text(
+                &format!("{:.0}%", ram_pct),
+                &self.big_num_fmt,
+                D2D_RECT_F {
+                    left: c3.left + 12.0,
+                    top: c3.top + 26.0,
+                    right: c3.left + 120.0,
+                    bottom: c3.top + 56.0,
+                },
+                &self.green_brush,
+            );
+            self.draw_text(
+                &format!(
+                    "{:.1}/{:.1} GB",
+                    self.vitals.ram_used_gb, self.vitals.ram_total_gb
+                ),
+                &self.right_fmt,
+                D2D_RECT_F {
+                    left: c3.left + 110.0,
+                    top: c3.top + 8.0,
+                    right: c3.right - 12.0,
+                    bottom: c3.top + 26.0,
+                },
+                &self.muted_brush,
+            );
+            let ram_vals: Vec<f32> = self.history.iter().map(|s| s.ram_pct).collect();
+            let ram_spark = D2D_RECT_F {
+                left: c3.left + 12.0,
+                top: c3.top + 62.0,
+                right: c3.right - 12.0,
+                bottom: c3.bottom - 10.0,
+            };
+            self.draw_sparkline(
+                ram_spark,
+                &ram_vals,
+                100.0,
+                &self.green_brush,
+                self.scrub_idx,
+            );
+            self.hits.push((ram_spark, ArgusHit::ScrubHistory(0.0)));
 
-        let live_r = D2D_RECT_F { left: bot_card.right - 78.0, top: bot_card.top + 7.0, right: bot_card.right - 12.0, bottom: bot_card.top + 27.0 };
-        self.draw_pill(
-            live_r,
-            6.0,
-            if self.scrub_idx.is_none() { &self.green_brush } else if point_in(local_x, local_y, live_r) { &self.accent_dim_brush } else { &self.row_alt_brush },
-            true,
-        );
-        self.draw_text(
-            if self.scrub_idx.is_none() { "● LIVE" } else { "Go LIVE" },
-            &self.center_fmt,
-            live_r,
-            if self.scrub_idx.is_none() { &self.bg_brush } else { &self.text_brush },
-        );
-        self.hits.push((live_r, ArgusHit::ResetScrubLive));
+            // Row 2: Per-Core CPU Grid | Drives & Disk/Net
+            let top2 = top1 + card_h1 + gap;
+            let card_h2 = 152.0;
+            let half_w = (w - 44.0 - gap) * 0.5;
 
-        // Scrubber slider track
-        let scrub_r = D2D_RECT_F {
-            left: bot_card.left + 12.0, top: bot_card.top + 32.0, right: bot_card.right - 12.0, bottom: bot_card.top + 48.0,
-        };
-        self.draw_pill(scrub_r, 5.0, &self.row_alt_brush, true);
-        if self.history.len() > 1 {
-            let n = self.history.len();
-            let sw = scrub_r.right - scrub_r.left;
-            let bar_w = (sw / n as f32).max(2.0);
-            for (i, item) in self.history.iter().enumerate() {
-                let bx = scrub_r.left + (i as f32 / (n - 1) as f32) * (sw - bar_w);
-                let bh = ((item.cpu_pct / 100.0) * 14.0).clamp(2.0, 14.0);
-                let br = D2D_RECT_F { left: bx, top: scrub_r.bottom - 1.0 - bh, right: bx + bar_w, bottom: scrub_r.bottom - 1.0 };
-                let is_sel = self.scrub_idx == Some(i);
-                let brush = if is_sel { &self.amber_brush } else { &self.accent_dim_brush };
-                self.d2d_ctx.FillRectangle(&br, brush);
-            }
-        }
-        self.hits.push((scrub_r, ArgusHit::ScrubHistory(0.0)));
-
-        // Top 4 consumers (either from scrubbed snapshot or live sorted processes)
-        let consumers: Vec<(u32, String, f32, f32)> = if let Some(s) = snap {
-            s.top_consumers
-        } else {
-            let mut top = self.processes.clone();
-            top.sort_by(|a, b| {
-                b.cpu_pct
-                    .partial_cmp(&a.cpu_pct)
-                    .unwrap_or(std::cmp::Ordering::Equal)
-                    .then_with(|| b.ram_mb.partial_cmp(&a.ram_mb).unwrap_or(std::cmp::Ordering::Equal))
-            });
-            top.into_iter()
-                .take(5)
-                .map(|p| (p.pid, p.name, p.cpu_pct, p.ram_mb))
-                .collect()
-        };
-
-        let mut ry = bot_card.top + 56.0;
-        for (pid, name, c_cpu, c_ram) in consumers.into_iter().take(5) {
-            if ry + 22.0 > bot_card.bottom - 4.0 {
-                break;
-            }
-            let r = D2D_RECT_F { left: bot_card.left + 12.0, top: ry, right: bot_card.right - 12.0, bottom: ry + 22.0 };
-            self.draw_text(&format!("{}  (PID {})", name, pid), &self.body_fmt, D2D_RECT_F {
-                left: r.left, top: r.top, right: r.right - 210.0, bottom: r.bottom,
-            }, &self.text_brush);
-            self.draw_text(&format!("CPU {:.1}%", c_cpu), &self.right_fmt, D2D_RECT_F {
-                left: r.right - 205.0, top: r.top, right: r.right - 105.0, bottom: r.bottom,
-            }, &self.accent_brush);
-            self.draw_text(&format!("{:.0} MB", c_ram), &self.right_fmt, D2D_RECT_F {
-                left: r.right - 95.0, top: r.top, right: r.right, bottom: r.bottom,
-            }, &self.green_brush);
-            ry += 22.0;
-        }
-    }}
-
-    unsafe fn render_processes(&mut self, local_x: f32, local_y: f32) { unsafe {
-        let w = self.win_w as f32;
-        let h = self.win_h as f32;
-
-        // Row 1 toolbar: View mode (Flat/Tree/Apps) + Sort + Leaks filter + Search
-        let mut vx = 22.0;
-        for (mode, label) in [
-            (ProcViewMode::Flat, "Flat"),
-            (ProcViewMode::Tree, "Tree"),
-            (ProcViewMode::Apps, "Apps"),
-        ] {
-            let r = D2D_RECT_F { left: vx, top: 96.0, right: vx + 54.0, bottom: 124.0 };
-            let active = self.proc_view == mode;
-            self.draw_pill(r, 7.0, if active { &self.accent_dim_brush } else { &self.card_brush }, true);
-            self.draw_text(label, &self.center_fmt, r, if active { &self.accent_brush } else { &self.muted_brush });
-            self.hits.push((r, ArgusHit::ProcView(mode)));
-            vx += 58.0;
-        }
-
-        vx += 6.0;
-        for (sort, label) in [
-            (ProcSort::Cpu, "CPU"),
-            (ProcSort::Ram, "RAM"),
-            (ProcSort::Handles, "Hdl"),
-            (ProcSort::Name, "Name"),
-        ] {
-            let r = D2D_RECT_F { left: vx, top: 96.0, right: vx + 48.0, bottom: 124.0 };
-            let active = self.sort_by == sort;
-            self.draw_pill(r, 7.0, if active { &self.accent_dim_brush } else { &self.card_brush }, true);
-            self.draw_text(label, &self.center_fmt, r, if active { &self.accent_brush } else { &self.muted_brush });
-            self.hits.push((r, ArgusHit::SortBy(sort)));
-            vx += 52.0;
-        }
-
-        let leak_r = D2D_RECT_F { left: vx + 4.0, top: 96.0, right: vx + 62.0, bottom: 124.0 };
-        self.draw_pill(leak_r, 7.0, if self.leaks_only { &self.amber_brush } else { &self.card_brush }, true);
-        self.draw_text("Leaks", &self.center_fmt, leak_r, if self.leaks_only { &self.bg_brush } else { &self.muted_brush });
-        self.hits.push((leak_r, ArgusHit::ToggleLeaksOnly));
-
-        let search_r = D2D_RECT_F { left: leak_r.right + 10.0, top: 96.0, right: w - 22.0, bottom: 124.0 };
-        self.draw_pill(search_r, 8.0, &self.card_brush, true);
-        let search_txt = if self.search_query.is_empty() {
-            "Type to filter name or PID  (Ctrl+Click multi-select)".to_string()
-        } else {
-            format!("Filter: {}", self.search_query)
-        };
-        self.draw_text(
-            &search_txt,
-            &self.body_fmt,
-            D2D_RECT_F { left: search_r.left + 10.0, top: search_r.top, right: search_r.right - 28.0, bottom: search_r.bottom },
-            if self.search_query.is_empty() { &self.muted_brush } else { &self.text_brush },
-        );
-        if !self.search_query.is_empty() {
-            let clr = D2D_RECT_F { left: search_r.right - 26.0, top: search_r.top + 3.0, right: search_r.right - 4.0, bottom: search_r.bottom - 3.0 };
-            self.draw_text("×", &self.center_fmt, clr, &self.muted_brush);
-            self.hits.push((clr, ArgusHit::ClearSearch));
-        }
-
-        // Row 2 action bar (always visible for selected PID(s))
-        let act_y1 = 132.0;
-        let act_y2 = 160.0;
-        let targets = self.active_target_pids();
-        let has_sel = !targets.is_empty();
-        let armed = self.confirm_end_armed_at.map(|t| t.elapsed() < Duration::from_secs(4)).unwrap_or(false);
-
-        let sel_label = if has_sel {
-            if let Some(ref ak) = self.selected_app_key {
-                format!("Group ({} procs) · {}", targets.len(), ak.rsplit('\\').next().unwrap_or(ak))
+            // Per-Core CPU bars
+            let core_card = D2D_RECT_F {
+                left: 22.0,
+                top: top2,
+                right: 22.0 + half_w,
+                bottom: top2 + card_h2,
+            };
+            self.draw_pill(core_card, 12.0, &self.card_brush, true);
+            self.draw_text(
+                "PER-CORE CPU",
+                &self.header_fmt,
+                D2D_RECT_F {
+                    left: core_card.left + 12.0,
+                    top: core_card.top + 8.0,
+                    right: core_card.right - 12.0,
+                    bottom: core_card.top + 26.0,
+                },
+                &self.muted_brush,
+            );
+            let cores = snap
+                .as_ref()
+                .filter(|s| !s.core_loads.is_empty())
+                .map(|s| s.core_loads.clone())
+                .unwrap_or_else(|| self.core_loads.clone());
+            let cols = if cores.len() > 16 {
+                8
+            } else if cores.len() > 8 {
+                6
             } else {
-                format!("{} process(es) selected", targets.len())
-            }
-        } else {
-            "Select a process row (Ctrl+Click to multi-select)".to_string()
-        };
-        self.draw_text(&sel_label, &self.header_fmt, D2D_RECT_F {
-            left: 24.0, top: act_y1, right: 340.0, bottom: act_y2,
-        }, if has_sel { &self.accent_brush } else { &self.muted_brush });
-
-        if has_sel {
-            let buttons: [(&str, ArgusHit, bool, f32); 6] = [
-                (if armed { "Confirm End" } else { "End Task" }, ArgusHit::EndSelected, true, 88.0),
-                ("Kill Tree", ArgusHit::KillTreeSelected, false, 72.0),
-                ("Priority", ArgusHit::CyclePrioritySelected, false, 68.0),
-                ("Eco Mode", ArgusHit::ToggleEcoSelected, false, 74.0),
-                ("Pin Dock", ArgusHit::PinSelected, false, 72.0),
-                ("Folder", ArgusHit::OpenLocationSelected, false, 62.0),
-            ];
-            let mut bx = w - 22.0;
-            for (lbl, hit, danger, bw) in buttons.into_iter().rev() {
-                let r = D2D_RECT_F { left: bx - bw, top: act_y1, right: bx, bottom: act_y2 };
-                let hover = point_in(local_x, local_y, r);
-                let bg = if danger && armed {
+                4
+            };
+            let col_gap = 6.0;
+            let inner_w = (core_card.right - core_card.left - 24.0) - (cols - 1) as f32 * col_gap;
+            let cell_w = (inner_w / cols as f32).max(20.0);
+            let rows_needed = (cores.len().max(1)).div_ceil(cols);
+            let row_h =
+                ((core_card.bottom - core_card.top - 36.0) / rows_needed.max(1) as f32).min(24.0);
+            for (i, &val) in cores.iter().take(cols * 5).enumerate() {
+                let r = i / cols;
+                let c = i % cols;
+                let bx = core_card.left + 12.0 + c as f32 * (cell_w + col_gap);
+                let by = core_card.top + 30.0 + r as f32 * row_h;
+                let track = D2D_RECT_F {
+                    left: bx,
+                    top: by + 2.0,
+                    right: bx + cell_w,
+                    bottom: by + row_h - 4.0,
+                };
+                self.draw_pill(track, 4.0, &self.row_alt_brush, false);
+                let fill_w = (cell_w * (val / 100.0).clamp(0.02, 1.0)).max(3.0);
+                let fill = D2D_RECT_F {
+                    left: track.left,
+                    top: track.top,
+                    right: track.left + fill_w,
+                    bottom: track.bottom,
+                };
+                let brush = if val > 80.0 {
                     &self.danger_brush
-                } else if hover {
+                } else if val > 50.0 {
+                    &self.amber_brush
+                } else {
+                    &self.accent_brush
+                };
+                self.draw_pill(fill, 4.0, brush, false);
+                self.draw_text(
+                    &format!("C{} {:.0}%", i, val),
+                    &self.header_fmt,
+                    D2D_RECT_F {
+                        left: track.left + 4.0,
+                        top: track.top,
+                        right: track.right - 2.0,
+                        bottom: track.bottom,
+                    },
+                    &self.text_brush,
+                );
+            }
+
+            // Logical Drives + Disk/Net Throughput
+            let drive_card = D2D_RECT_F {
+                left: core_card.right + gap,
+                top: top2,
+                right: w - 22.0,
+                bottom: top2 + card_h2,
+            };
+            self.draw_pill(drive_card, 12.0, &self.card_brush, true);
+            self.draw_text(
+                "DRIVES & I/O",
+                &self.header_fmt,
+                D2D_RECT_F {
+                    left: drive_card.left + 12.0,
+                    top: drive_card.top + 8.0,
+                    right: drive_card.left + 140.0,
+                    bottom: drive_card.top + 26.0,
+                },
+                &self.muted_brush,
+            );
+            self.draw_text(
+                &format!(
+                    "Disk R {:.1} / W {:.1} MB/s  ·  Net ↓{:.1} / ↑{:.1} Mbps",
+                    disk_r, disk_w, net_d, net_u
+                ),
+                &self.right_fmt,
+                D2D_RECT_F {
+                    left: drive_card.left + 120.0,
+                    top: drive_card.top + 8.0,
+                    right: drive_card.right - 12.0,
+                    bottom: drive_card.top + 26.0,
+                },
+                &self.accent_brush,
+            );
+            let mut dy = drive_card.top + 32.0;
+            for d in self.drives.iter().take(4) {
+                let label_r = D2D_RECT_F {
+                    left: drive_card.left + 12.0,
+                    top: dy,
+                    right: drive_card.left + 165.0,
+                    bottom: dy + 22.0,
+                };
+                self.draw_text(
+                    &format!("{} ({})", d.letter, d.label),
+                    &self.body_fmt,
+                    label_r,
+                    &self.text_brush,
+                );
+                let bar_r = D2D_RECT_F {
+                    left: drive_card.left + 170.0,
+                    top: dy + 4.0,
+                    right: drive_card.right - 115.0,
+                    bottom: dy + 18.0,
+                };
+                self.draw_pill(bar_r, 5.0, &self.row_alt_brush, false);
+                let fw =
+                    ((bar_r.right - bar_r.left) * (d.used_pct / 100.0).clamp(0.02, 1.0)).max(4.0);
+                let fill = D2D_RECT_F {
+                    left: bar_r.left,
+                    top: bar_r.top,
+                    right: bar_r.left + fw,
+                    bottom: bar_r.bottom,
+                };
+                let b = if d.used_pct > 88.0 {
+                    &self.danger_brush
+                } else if d.used_pct > 70.0 {
+                    &self.amber_brush
+                } else {
+                    &self.green_brush
+                };
+                self.draw_pill(fill, 5.0, b, false);
+                self.draw_text(
+                    &format!("{:.0}/{:.0} GB", d.used_gb, d.total_gb),
+                    &self.right_fmt,
+                    D2D_RECT_F {
+                        left: bar_r.right + 4.0,
+                        top: dy,
+                        right: drive_card.right - 12.0,
+                        bottom: dy + 22.0,
+                    },
+                    &self.muted_brush,
+                );
+                dy += 28.0;
+            }
+
+            // Row 3: Interactive Time-Travel Scrubber + Top Consumers
+            let top3 = top2 + card_h2 + gap;
+            let bot_card = D2D_RECT_F {
+                left: 22.0,
+                top: top3,
+                right: w - 22.0,
+                bottom: h - 20.0,
+            };
+            self.draw_pill(bot_card, 12.0, &self.card_brush, true);
+
+            let timeline_label = if let Some(idx) = self.scrub_idx {
+                let ago = self.history.len().saturating_sub(idx + 1);
+                let ts = snap
+                    .as_ref()
+                    .map(|s| s.timestamp.as_str())
+                    .unwrap_or("--:--:--");
+                format!("TIME-TRAVEL SNAPSHOT  ·  {} ({}s ago)", ts, ago)
+            } else {
+                format!(
+                    "TIME-TRAVEL HISTORY ({} / {}s buffer · click bar or sparkline to inspect)",
+                    self.history.len(),
+                    HISTORY_LEN
+                )
+            };
+            self.draw_text(
+                &timeline_label,
+                &self.header_fmt,
+                D2D_RECT_F {
+                    left: bot_card.left + 12.0,
+                    top: bot_card.top + 8.0,
+                    right: bot_card.right - 96.0,
+                    bottom: bot_card.top + 26.0,
+                },
+                if self.scrub_idx.is_some() {
+                    &self.amber_brush
+                } else {
+                    &self.muted_brush
+                },
+            );
+
+            let live_r = D2D_RECT_F {
+                left: bot_card.right - 78.0,
+                top: bot_card.top + 7.0,
+                right: bot_card.right - 12.0,
+                bottom: bot_card.top + 27.0,
+            };
+            self.draw_pill(
+                live_r,
+                6.0,
+                if self.scrub_idx.is_none() {
+                    &self.green_brush
+                } else if point_in(local_x, local_y, live_r) {
                     &self.accent_dim_brush
                 } else {
-                    &self.card_brush
-                };
-                self.draw_pill(r, 7.0, bg, true);
-                self.draw_text(
-                    lbl,
-                    &self.center_fmt,
-                    r,
-                    if danger && !armed { &self.danger_brush } else { &self.text_brush },
-                );
-                self.hits.push((r, hit));
-                bx -= bw + 6.0;
+                    &self.row_alt_brush
+                },
+                true,
+            );
+            self.draw_text(
+                if self.scrub_idx.is_none() {
+                    "● LIVE"
+                } else {
+                    "Go LIVE"
+                },
+                &self.center_fmt,
+                live_r,
+                if self.scrub_idx.is_none() {
+                    &self.bg_brush
+                } else {
+                    &self.text_brush
+                },
+            );
+            self.hits.push((live_r, ArgusHit::ResetScrubLive));
+
+            // Scrubber slider track
+            let scrub_r = D2D_RECT_F {
+                left: bot_card.left + 12.0,
+                top: bot_card.top + 32.0,
+                right: bot_card.right - 12.0,
+                bottom: bot_card.top + 48.0,
+            };
+            self.draw_pill(scrub_r, 5.0, &self.row_alt_brush, true);
+            if self.history.len() > 1 {
+                let n = self.history.len();
+                let sw = scrub_r.right - scrub_r.left;
+                let bar_w = (sw / n as f32).max(2.0);
+                for (i, item) in self.history.iter().enumerate() {
+                    let bx = scrub_r.left + (i as f32 / (n - 1) as f32) * (sw - bar_w);
+                    let bh = ((item.cpu_pct / 100.0) * 14.0).clamp(2.0, 14.0);
+                    let br = D2D_RECT_F {
+                        left: bx,
+                        top: scrub_r.bottom - 1.0 - bh,
+                        right: bx + bar_w,
+                        bottom: scrub_r.bottom - 1.0,
+                    };
+                    let is_sel = self.scrub_idx == Some(i);
+                    let brush = if is_sel {
+                        &self.amber_brush
+                    } else {
+                        &self.accent_dim_brush
+                    };
+                    self.d2d_ctx.FillRectangle(&br, brush);
+                }
             }
-            if targets.len() > 1 {
-                let clr_r = D2D_RECT_F { left: bx - 54.0, top: act_y1, right: bx, bottom: act_y2 };
-                self.draw_pill(clr_r, 7.0, &self.card_brush, true);
-                self.draw_text("Clear", &self.center_fmt, clr_r, &self.muted_brush);
-                self.hits.push((clr_r, ArgusHit::ClearMultiSelect));
+            self.hits.push((scrub_r, ArgusHit::ScrubHistory(0.0)));
+
+            // Top 4 consumers (either from scrubbed snapshot or live sorted processes)
+            let consumers: Vec<(u32, String, f32, f32)> = if let Some(s) = snap {
+                s.top_consumers
+            } else {
+                let mut top = self.processes.clone();
+                top.sort_by(|a, b| {
+                    b.cpu_pct
+                        .partial_cmp(&a.cpu_pct)
+                        .unwrap_or(std::cmp::Ordering::Equal)
+                        .then_with(|| {
+                            b.ram_mb
+                                .partial_cmp(&a.ram_mb)
+                                .unwrap_or(std::cmp::Ordering::Equal)
+                        })
+                });
+                top.into_iter()
+                    .take(5)
+                    .map(|p| (p.pid, p.name, p.cpu_pct, p.ram_mb))
+                    .collect()
+            };
+
+            let mut ry = bot_card.top + 56.0;
+            for (pid, name, c_cpu, c_ram) in consumers.into_iter().take(5) {
+                if ry + 22.0 > bot_card.bottom - 4.0 {
+                    break;
+                }
+                let r = D2D_RECT_F {
+                    left: bot_card.left + 12.0,
+                    top: ry,
+                    right: bot_card.right - 12.0,
+                    bottom: ry + 22.0,
+                };
+                self.draw_text(
+                    &format!("{}  (PID {})", name, pid),
+                    &self.body_fmt,
+                    D2D_RECT_F {
+                        left: r.left,
+                        top: r.top,
+                        right: r.right - 210.0,
+                        bottom: r.bottom,
+                    },
+                    &self.text_brush,
+                );
+                self.draw_text(
+                    &format!("CPU {:.1}%", c_cpu),
+                    &self.right_fmt,
+                    D2D_RECT_F {
+                        left: r.right - 205.0,
+                        top: r.top,
+                        right: r.right - 105.0,
+                        bottom: r.bottom,
+                    },
+                    &self.accent_brush,
+                );
+                self.draw_text(
+                    &format!("{:.0} MB", c_ram),
+                    &self.right_fmt,
+                    D2D_RECT_F {
+                        left: r.right - 95.0,
+                        top: r.top,
+                        right: r.right,
+                        bottom: r.bottom,
+                    },
+                    &self.green_brush,
+                );
+                ry += 22.0;
             }
         }
+    }
 
-        // Table Header
-        let hdr_y = 166.0;
-        self.draw_text("NAME", &self.header_fmt, D2D_RECT_F { left: 26.0, top: hdr_y, right: 320.0, bottom: hdr_y + 20.0 }, &self.muted_brush);
-        self.draw_text("PID", &self.header_fmt, D2D_RECT_F { left: 325.0, top: hdr_y, right: 390.0, bottom: hdr_y + 20.0 }, &self.muted_brush);
-        self.draw_text("CPU%", &self.header_fmt, D2D_RECT_F { left: 400.0, top: hdr_y, right: 470.0, bottom: hdr_y + 20.0 }, &self.muted_brush);
-        self.draw_text("RAM", &self.header_fmt, D2D_RECT_F { left: 480.0, top: hdr_y, right: 575.0, bottom: hdr_y + 20.0 }, &self.muted_brush);
-        self.draw_text("HANDLES", &self.header_fmt, D2D_RECT_F { left: 585.0, top: hdr_y, right: 660.0, bottom: hdr_y + 20.0 }, &self.muted_brush);
-        self.draw_text("PRIO / MODE", &self.header_fmt, D2D_RECT_F { left: 670.0, top: hdr_y, right: 800.0, bottom: hdr_y + 20.0 }, &self.muted_brush);
-        self.draw_text("THREADS", &self.header_fmt, D2D_RECT_F { left: 810.0, top: hdr_y, right: w - 26.0, bottom: hdr_y + 20.0 }, &self.muted_brush);
+    unsafe fn render_processes(&mut self, local_x: f32, local_y: f32) {
+        unsafe {
+            let w = self.win_w as f32;
+            let h = self.win_h as f32;
 
-        let list_top = 190.0;
-        let list_bot = h - 22.0;
-        let vis_rows = ((list_bot - list_top) / ROW_H).floor().max(1.0) as usize;
-        let q = self.search_query.trim().to_ascii_lowercase();
+            // Row 1 toolbar: View mode (Flat/Tree/Apps) + Sort + Leaks filter + Search
+            let mut vx = 22.0;
+            for (mode, label) in [
+                (ProcViewMode::Flat, "Flat"),
+                (ProcViewMode::Tree, "Tree"),
+                (ProcViewMode::Apps, "Apps"),
+            ] {
+                let r = D2D_RECT_F {
+                    left: vx,
+                    top: 96.0,
+                    right: vx + 54.0,
+                    bottom: 124.0,
+                };
+                let active = self.proc_view == mode;
+                self.draw_pill(
+                    r,
+                    7.0,
+                    if active {
+                        &self.accent_dim_brush
+                    } else {
+                        &self.card_brush
+                    },
+                    true,
+                );
+                self.draw_text(
+                    label,
+                    &self.center_fmt,
+                    r,
+                    if active {
+                        &self.accent_brush
+                    } else {
+                        &self.muted_brush
+                    },
+                );
+                self.hits.push((r, ArgusHit::ProcView(mode)));
+                vx += 58.0;
+            }
 
-        if self.proc_view == ProcViewMode::Apps {
-            let filtered: Vec<AppGroupRow> = self
-                .app_groups
-                .iter()
-                .filter(|g| {
-                    (!self.leaks_only || g.has_leak)
+            vx += 6.0;
+            for (sort, label) in [
+                (ProcSort::Cpu, "CPU"),
+                (ProcSort::Ram, "RAM"),
+                (ProcSort::Handles, "Hdl"),
+                (ProcSort::Name, "Name"),
+            ] {
+                let r = D2D_RECT_F {
+                    left: vx,
+                    top: 96.0,
+                    right: vx + 48.0,
+                    bottom: 124.0,
+                };
+                let active = self.sort_by == sort;
+                self.draw_pill(
+                    r,
+                    7.0,
+                    if active {
+                        &self.accent_dim_brush
+                    } else {
+                        &self.card_brush
+                    },
+                    true,
+                );
+                self.draw_text(
+                    label,
+                    &self.center_fmt,
+                    r,
+                    if active {
+                        &self.accent_brush
+                    } else {
+                        &self.muted_brush
+                    },
+                );
+                self.hits.push((r, ArgusHit::SortBy(sort)));
+                vx += 52.0;
+            }
+
+            let leak_r = D2D_RECT_F {
+                left: vx + 4.0,
+                top: 96.0,
+                right: vx + 62.0,
+                bottom: 124.0,
+            };
+            self.draw_pill(
+                leak_r,
+                7.0,
+                if self.leaks_only {
+                    &self.amber_brush
+                } else {
+                    &self.card_brush
+                },
+                true,
+            );
+            self.draw_text(
+                "Leaks",
+                &self.center_fmt,
+                leak_r,
+                if self.leaks_only {
+                    &self.bg_brush
+                } else {
+                    &self.muted_brush
+                },
+            );
+            self.hits.push((leak_r, ArgusHit::ToggleLeaksOnly));
+
+            let search_r = D2D_RECT_F {
+                left: leak_r.right + 10.0,
+                top: 96.0,
+                right: w - 22.0,
+                bottom: 124.0,
+            };
+            self.draw_pill(search_r, 8.0, &self.card_brush, true);
+            let search_txt = if self.search_query.is_empty() {
+                "Type to filter name or PID  (Ctrl+Click multi-select)".to_string()
+            } else {
+                format!("Filter: {}", self.search_query)
+            };
+            self.draw_text(
+                &search_txt,
+                &self.body_fmt,
+                D2D_RECT_F {
+                    left: search_r.left + 10.0,
+                    top: search_r.top,
+                    right: search_r.right - 28.0,
+                    bottom: search_r.bottom,
+                },
+                if self.search_query.is_empty() {
+                    &self.muted_brush
+                } else {
+                    &self.text_brush
+                },
+            );
+            if !self.search_query.is_empty() {
+                let clr = D2D_RECT_F {
+                    left: search_r.right - 26.0,
+                    top: search_r.top + 3.0,
+                    right: search_r.right - 4.0,
+                    bottom: search_r.bottom - 3.0,
+                };
+                self.draw_text("×", &self.center_fmt, clr, &self.muted_brush);
+                self.hits.push((clr, ArgusHit::ClearSearch));
+            }
+
+            // Row 2 action bar (always visible for selected PID(s))
+            let act_y1 = 132.0;
+            let act_y2 = 160.0;
+            let targets = self.active_target_pids();
+            let has_sel = !targets.is_empty();
+            let armed = self
+                .confirm_end_armed_at
+                .map(|t| t.elapsed() < Duration::from_secs(4))
+                .unwrap_or(false);
+
+            let sel_label = if has_sel {
+                if let Some(ref ak) = self.selected_app_key {
+                    format!(
+                        "Group ({} procs) · {}",
+                        targets.len(),
+                        ak.rsplit('\\').next().unwrap_or(ak)
+                    )
+                } else {
+                    format!("{} process(es) selected", targets.len())
+                }
+            } else {
+                "Select a process row (Ctrl+Click to multi-select)".to_string()
+            };
+            self.draw_text(
+                &sel_label,
+                &self.header_fmt,
+                D2D_RECT_F {
+                    left: 24.0,
+                    top: act_y1,
+                    right: 340.0,
+                    bottom: act_y2,
+                },
+                if has_sel {
+                    &self.accent_brush
+                } else {
+                    &self.muted_brush
+                },
+            );
+
+            if has_sel {
+                let buttons: [(&str, ArgusHit, bool, f32); 6] = [
+                    (
+                        if armed { "Confirm End" } else { "End Task" },
+                        ArgusHit::EndSelected,
+                        true,
+                        88.0,
+                    ),
+                    ("Kill Tree", ArgusHit::KillTreeSelected, false, 72.0),
+                    ("Priority", ArgusHit::CyclePrioritySelected, false, 68.0),
+                    ("Eco Mode", ArgusHit::ToggleEcoSelected, false, 74.0),
+                    ("Pin Dock", ArgusHit::PinSelected, false, 72.0),
+                    ("Folder", ArgusHit::OpenLocationSelected, false, 62.0),
+                ];
+                let mut bx = w - 22.0;
+                for (lbl, hit, danger, bw) in buttons.into_iter().rev() {
+                    let r = D2D_RECT_F {
+                        left: bx - bw,
+                        top: act_y1,
+                        right: bx,
+                        bottom: act_y2,
+                    };
+                    let hover = point_in(local_x, local_y, r);
+                    let bg = if danger && armed {
+                        &self.danger_brush
+                    } else if hover {
+                        &self.accent_dim_brush
+                    } else {
+                        &self.card_brush
+                    };
+                    self.draw_pill(r, 7.0, bg, true);
+                    self.draw_text(
+                        lbl,
+                        &self.center_fmt,
+                        r,
+                        if danger && !armed {
+                            &self.danger_brush
+                        } else {
+                            &self.text_brush
+                        },
+                    );
+                    self.hits.push((r, hit));
+                    bx -= bw + 6.0;
+                }
+                if targets.len() > 1 {
+                    let clr_r = D2D_RECT_F {
+                        left: bx - 54.0,
+                        top: act_y1,
+                        right: bx,
+                        bottom: act_y2,
+                    };
+                    self.draw_pill(clr_r, 7.0, &self.card_brush, true);
+                    self.draw_text("Clear", &self.center_fmt, clr_r, &self.muted_brush);
+                    self.hits.push((clr_r, ArgusHit::ClearMultiSelect));
+                }
+            }
+
+            // Table Header
+            let hdr_y = 166.0;
+            self.draw_text(
+                "NAME",
+                &self.header_fmt,
+                D2D_RECT_F {
+                    left: 26.0,
+                    top: hdr_y,
+                    right: 320.0,
+                    bottom: hdr_y + 20.0,
+                },
+                &self.muted_brush,
+            );
+            self.draw_text(
+                "PID",
+                &self.header_fmt,
+                D2D_RECT_F {
+                    left: 325.0,
+                    top: hdr_y,
+                    right: 390.0,
+                    bottom: hdr_y + 20.0,
+                },
+                &self.muted_brush,
+            );
+            self.draw_text(
+                "CPU%",
+                &self.header_fmt,
+                D2D_RECT_F {
+                    left: 400.0,
+                    top: hdr_y,
+                    right: 470.0,
+                    bottom: hdr_y + 20.0,
+                },
+                &self.muted_brush,
+            );
+            self.draw_text(
+                "RAM",
+                &self.header_fmt,
+                D2D_RECT_F {
+                    left: 480.0,
+                    top: hdr_y,
+                    right: 575.0,
+                    bottom: hdr_y + 20.0,
+                },
+                &self.muted_brush,
+            );
+            self.draw_text(
+                "HANDLES",
+                &self.header_fmt,
+                D2D_RECT_F {
+                    left: 585.0,
+                    top: hdr_y,
+                    right: 660.0,
+                    bottom: hdr_y + 20.0,
+                },
+                &self.muted_brush,
+            );
+            self.draw_text(
+                "PRIO / MODE",
+                &self.header_fmt,
+                D2D_RECT_F {
+                    left: 670.0,
+                    top: hdr_y,
+                    right: 800.0,
+                    bottom: hdr_y + 20.0,
+                },
+                &self.muted_brush,
+            );
+            self.draw_text(
+                "THREADS",
+                &self.header_fmt,
+                D2D_RECT_F {
+                    left: 810.0,
+                    top: hdr_y,
+                    right: w - 26.0,
+                    bottom: hdr_y + 20.0,
+                },
+                &self.muted_brush,
+            );
+
+            let list_top = 190.0;
+            let list_bot = h - 22.0;
+            let vis_rows = ((list_bot - list_top) / ROW_H).floor().max(1.0) as usize;
+            let q = self.search_query.trim().to_ascii_lowercase();
+
+            if self.proc_view == ProcViewMode::Apps {
+                let filtered: Vec<AppGroupRow> = self
+                    .app_groups
+                    .iter()
+                    .filter(|g| {
+                        (!self.leaks_only || g.has_leak)
+                            && (q.is_empty()
+                                || g.name.to_ascii_lowercase().contains(&q)
+                                || g.primary_pid.to_string().contains(&q))
+                    })
+                    .cloned()
+                    .collect();
+                let max_scroll = filtered.len().saturating_sub(vis_rows);
+                self.scroll_offset = self.scroll_offset.min(max_scroll);
+
+                for (slot, grp) in filtered
+                    .iter()
+                    .skip(self.scroll_offset)
+                    .take(vis_rows)
+                    .enumerate()
+                {
+                    let ry = list_top + slot as f32 * ROW_H;
+                    let row_r = D2D_RECT_F {
+                        left: 22.0,
+                        top: ry,
+                        right: w - 22.0,
+                        bottom: ry + ROW_H - 2.0,
+                    };
+                    let selected = self.selected_app_key.as_ref() == Some(&grp.key);
+                    if selected {
+                        self.draw_pill(row_r, 6.0, &self.row_sel_brush, false);
+                    } else if slot % 2 == 1 {
+                        self.draw_pill(row_r, 6.0, &self.row_alt_brush, false);
+                    }
+                    let title = if grp.process_count > 1 {
+                        format!("{} ({} procs)", grp.name, grp.process_count)
+                    } else {
+                        grp.name.clone()
+                    };
+                    self.draw_text(
+                        &title,
+                        &self.body_fmt,
+                        D2D_RECT_F {
+                            left: 28.0,
+                            top: ry,
+                            right: 320.0,
+                            bottom: ry + ROW_H,
+                        },
+                        &self.text_brush,
+                    );
+                    self.draw_text(
+                        &grp.primary_pid.to_string(),
+                        &self.body_fmt,
+                        D2D_RECT_F {
+                            left: 325.0,
+                            top: ry,
+                            right: 390.0,
+                            bottom: ry + ROW_H,
+                        },
+                        &self.muted_brush,
+                    );
+                    self.draw_text(
+                        &format!("{:.1}%", grp.total_cpu),
+                        &self.body_fmt,
+                        D2D_RECT_F {
+                            left: 400.0,
+                            top: ry,
+                            right: 470.0,
+                            bottom: ry + ROW_H,
+                        },
+                        if grp.total_cpu >= 15.0 {
+                            &self.amber_brush
+                        } else {
+                            &self.text_brush
+                        },
+                    );
+                    let ram_lbl = if grp.has_leak {
+                        format!("{:.1} MB ⚠", grp.total_ram_mb)
+                    } else {
+                        format!("{:.1} MB", grp.total_ram_mb)
+                    };
+                    self.draw_text(
+                        &ram_lbl,
+                        &self.body_fmt,
+                        D2D_RECT_F {
+                            left: 480.0,
+                            top: ry,
+                            right: 575.0,
+                            bottom: ry + ROW_H,
+                        },
+                        if grp.has_leak {
+                            &self.amber_brush
+                        } else {
+                            &self.green_brush
+                        },
+                    );
+                    self.draw_text(
+                        &grp.total_handles.to_string(),
+                        &self.body_fmt,
+                        D2D_RECT_F {
+                            left: 585.0,
+                            top: ry,
+                            right: 660.0,
+                            bottom: ry + ROW_H,
+                        },
+                        &self.muted_brush,
+                    );
+                    self.draw_text(
+                        "App Group",
+                        &self.body_fmt,
+                        D2D_RECT_F {
+                            left: 670.0,
+                            top: ry,
+                            right: 800.0,
+                            bottom: ry + ROW_H,
+                        },
+                        &self.muted_brush,
+                    );
+                    self.draw_text(
+                        &grp.total_threads.to_string(),
+                        &self.body_fmt,
+                        D2D_RECT_F {
+                            left: 810.0,
+                            top: ry,
+                            right: w - 26.0,
+                            bottom: ry + ROW_H,
+                        },
+                        &self.muted_brush,
+                    );
+                    self.hits.push((
+                        row_r,
+                        ArgusHit::SelectAppGroup(grp.primary_pid, grp.key.clone()),
+                    ));
+                }
+                return;
+            }
+
+            let ordered: Vec<ProcessEntry> = if self.proc_view == ProcViewMode::Tree && q.is_empty()
+            {
+                build_process_tree(&self.processes)
+            } else {
+                self.processes.clone()
+            };
+            let filtered: Vec<ProcessEntry> = ordered
+                .into_iter()
+                .filter(|p| {
+                    (!self.leaks_only || p.leak_suspect)
                         && (q.is_empty()
-                            || g.name.to_ascii_lowercase().contains(&q)
-                            || g.primary_pid.to_string().contains(&q))
+                            || p.name.to_ascii_lowercase().contains(&q)
+                            || p.pid.to_string().contains(&q))
                 })
-                .cloned()
                 .collect();
+
             let max_scroll = filtered.len().saturating_sub(vis_rows);
             self.scroll_offset = self.scroll_offset.min(max_scroll);
 
-            for (slot, grp) in filtered.iter().skip(self.scroll_offset).take(vis_rows).enumerate() {
+            for (slot, p) in filtered
+                .iter()
+                .skip(self.scroll_offset)
+                .take(vis_rows)
+                .enumerate()
+            {
                 let ry = list_top + slot as f32 * ROW_H;
-                let row_r = D2D_RECT_F { left: 22.0, top: ry, right: w - 22.0, bottom: ry + ROW_H - 2.0 };
-                let selected = self.selected_app_key.as_ref() == Some(&grp.key);
-                if selected {
+                let row_r = D2D_RECT_F {
+                    left: 22.0,
+                    top: ry,
+                    right: w - 22.0,
+                    bottom: ry + ROW_H - 2.0,
+                };
+                let is_sel =
+                    self.selected_pids.contains(&p.pid) || self.selected_pid == Some(p.pid);
+                let hovered = point_in(local_x, local_y, row_r);
+                if is_sel {
                     self.draw_pill(row_r, 6.0, &self.row_sel_brush, false);
-                } else if slot % 2 == 1 {
+                } else if hovered || slot % 2 == 1 {
                     self.draw_pill(row_r, 6.0, &self.row_alt_brush, false);
                 }
-                let title = if grp.process_count > 1 {
-                    format!("{} ({} procs)", grp.name, grp.process_count)
+
+                let indent = (p.depth.min(6) as f32) * 14.0;
+                let display_name = if p.depth > 0 {
+                    format!("└ {}", p.name)
                 } else {
-                    grp.name.clone()
+                    p.name.clone()
                 };
-                self.draw_text(&title, &self.body_fmt, D2D_RECT_F { left: 28.0, top: ry, right: 320.0, bottom: ry + ROW_H }, &self.text_brush);
-                self.draw_text(&grp.primary_pid.to_string(), &self.body_fmt, D2D_RECT_F { left: 325.0, top: ry, right: 390.0, bottom: ry + ROW_H }, &self.muted_brush);
-                self.draw_text(&format!("{:.1}%", grp.total_cpu), &self.body_fmt, D2D_RECT_F { left: 400.0, top: ry, right: 470.0, bottom: ry + ROW_H }, if grp.total_cpu >= 15.0 { &self.amber_brush } else { &self.text_brush });
-                let ram_lbl = if grp.has_leak { format!("{:.1} MB ⚠", grp.total_ram_mb) } else { format!("{:.1} MB", grp.total_ram_mb) };
-                self.draw_text(&ram_lbl, &self.body_fmt, D2D_RECT_F { left: 480.0, top: ry, right: 575.0, bottom: ry + ROW_H }, if grp.has_leak { &self.amber_brush } else { &self.green_brush });
-                self.draw_text(&grp.total_handles.to_string(), &self.body_fmt, D2D_RECT_F { left: 585.0, top: ry, right: 660.0, bottom: ry + ROW_H }, &self.muted_brush);
-                self.draw_text("App Group", &self.body_fmt, D2D_RECT_F { left: 670.0, top: ry, right: 800.0, bottom: ry + ROW_H }, &self.muted_brush);
-                self.draw_text(&grp.total_threads.to_string(), &self.body_fmt, D2D_RECT_F { left: 810.0, top: ry, right: w - 26.0, bottom: ry + ROW_H }, &self.muted_brush);
-                self.hits.push((row_r, ArgusHit::SelectAppGroup(grp.primary_pid, grp.key.clone())));
+                self.draw_text(
+                    &display_name,
+                    &self.body_fmt,
+                    D2D_RECT_F {
+                        left: 28.0 + indent,
+                        top: ry,
+                        right: 320.0,
+                        bottom: ry + ROW_H,
+                    },
+                    &self.text_brush,
+                );
+                self.draw_text(
+                    &p.pid.to_string(),
+                    &self.body_fmt,
+                    D2D_RECT_F {
+                        left: 325.0,
+                        top: ry,
+                        right: 390.0,
+                        bottom: ry + ROW_H,
+                    },
+                    &self.muted_brush,
+                );
+                self.draw_text(
+                    &format!("{:.1}%", p.cpu_pct),
+                    &self.body_fmt,
+                    D2D_RECT_F {
+                        left: 400.0,
+                        top: ry,
+                        right: 470.0,
+                        bottom: ry + ROW_H,
+                    },
+                    if p.cpu_pct >= 15.0 {
+                        &self.amber_brush
+                    } else {
+                        &self.text_brush
+                    },
+                );
+                let ram_txt = if p.leak_suspect {
+                    format!("{:.1} MB LEAK", p.ram_mb)
+                } else {
+                    format!("{:.1} MB", p.ram_mb)
+                };
+                self.draw_text(
+                    &ram_txt,
+                    &self.body_fmt,
+                    D2D_RECT_F {
+                        left: 480.0,
+                        top: ry,
+                        right: 575.0,
+                        bottom: ry + ROW_H,
+                    },
+                    if p.leak_suspect {
+                        &self.danger_brush
+                    } else {
+                        &self.green_brush
+                    },
+                );
+                self.draw_text(
+                    &p.handles.to_string(),
+                    &self.body_fmt,
+                    D2D_RECT_F {
+                        left: 585.0,
+                        top: ry,
+                        right: 660.0,
+                        bottom: ry + ROW_H,
+                    },
+                    &self.muted_brush,
+                );
+                let mode_txt = if p.eco_mode {
+                    format!("{} · Eco", p.priority.label())
+                } else {
+                    p.priority.label().to_string()
+                };
+                self.draw_text(
+                    &mode_txt,
+                    &self.body_fmt,
+                    D2D_RECT_F {
+                        left: 670.0,
+                        top: ry,
+                        right: 800.0,
+                        bottom: ry + ROW_H,
+                    },
+                    if p.eco_mode {
+                        &self.green_brush
+                    } else {
+                        &self.muted_brush
+                    },
+                );
+                self.draw_text(
+                    &p.threads.to_string(),
+                    &self.body_fmt,
+                    D2D_RECT_F {
+                        left: 810.0,
+                        top: ry,
+                        right: w - 26.0,
+                        bottom: ry + ROW_H,
+                    },
+                    &self.muted_brush,
+                );
+                self.hits.push((row_r, ArgusHit::SelectPid(p.pid)));
             }
-            return;
         }
-
-        let ordered: Vec<ProcessEntry> = if self.proc_view == ProcViewMode::Tree && q.is_empty() {
-            build_process_tree(&self.processes)
-        } else {
-            self.processes.clone()
-        };
-        let filtered: Vec<ProcessEntry> = ordered
-            .into_iter()
-            .filter(|p| {
-                (!self.leaks_only || p.leak_suspect)
-                    && (q.is_empty()
-                        || p.name.to_ascii_lowercase().contains(&q)
-                        || p.pid.to_string().contains(&q))
-            })
-            .collect();
-
-        let max_scroll = filtered.len().saturating_sub(vis_rows);
-        self.scroll_offset = self.scroll_offset.min(max_scroll);
-
-        for (slot, p) in filtered.iter().skip(self.scroll_offset).take(vis_rows).enumerate() {
-            let ry = list_top + slot as f32 * ROW_H;
-            let row_r = D2D_RECT_F { left: 22.0, top: ry, right: w - 22.0, bottom: ry + ROW_H - 2.0 };
-            let is_sel = self.selected_pids.contains(&p.pid) || self.selected_pid == Some(p.pid);
-            let hovered = point_in(local_x, local_y, row_r);
-            if is_sel {
-                self.draw_pill(row_r, 6.0, &self.row_sel_brush, false);
-            } else if hovered || slot % 2 == 1 {
-                self.draw_pill(row_r, 6.0, &self.row_alt_brush, false);
-            }
-
-            let indent = (p.depth.min(6) as f32) * 14.0;
-            let display_name = if p.depth > 0 {
-                format!("└ {}", p.name)
-            } else {
-                p.name.clone()
-            };
-            self.draw_text(
-                &display_name,
-                &self.body_fmt,
-                D2D_RECT_F { left: 28.0 + indent, top: ry, right: 320.0, bottom: ry + ROW_H },
-                &self.text_brush,
-            );
-            self.draw_text(&p.pid.to_string(), &self.body_fmt, D2D_RECT_F { left: 325.0, top: ry, right: 390.0, bottom: ry + ROW_H }, &self.muted_brush);
-            self.draw_text(
-                &format!("{:.1}%", p.cpu_pct),
-                &self.body_fmt,
-                D2D_RECT_F { left: 400.0, top: ry, right: 470.0, bottom: ry + ROW_H },
-                if p.cpu_pct >= 15.0 { &self.amber_brush } else { &self.text_brush },
-            );
-            let ram_txt = if p.leak_suspect {
-                format!("{:.1} MB LEAK", p.ram_mb)
-            } else {
-                format!("{:.1} MB", p.ram_mb)
-            };
-            self.draw_text(
-                &ram_txt,
-                &self.body_fmt,
-                D2D_RECT_F { left: 480.0, top: ry, right: 575.0, bottom: ry + ROW_H },
-                if p.leak_suspect { &self.danger_brush } else { &self.green_brush },
-            );
-            self.draw_text(&p.handles.to_string(), &self.body_fmt, D2D_RECT_F { left: 585.0, top: ry, right: 660.0, bottom: ry + ROW_H }, &self.muted_brush);
-            let mode_txt = if p.eco_mode {
-                format!("{} · Eco", p.priority.label())
-            } else {
-                p.priority.label().to_string()
-            };
-            self.draw_text(
-                &mode_txt,
-                &self.body_fmt,
-                D2D_RECT_F { left: 670.0, top: ry, right: 800.0, bottom: ry + ROW_H },
-                if p.eco_mode { &self.green_brush } else { &self.muted_brush },
-            );
-            self.draw_text(&p.threads.to_string(), &self.body_fmt, D2D_RECT_F { left: 810.0, top: ry, right: w - 26.0, bottom: ry + ROW_H }, &self.muted_brush);
-            self.hits.push((row_r, ArgusHit::SelectPid(p.pid)));
-        }
-    }}
+    }
 
     fn filtered_net_indices(&self) -> Vec<usize> {
         let q = self.search_query.trim().to_ascii_lowercase();
@@ -1627,56 +2413,176 @@ impl ArgusWindow {
             .collect()
     }
 
-    unsafe fn render_network(&mut self, local_x: f32, local_y: f32) { unsafe {
-        let w = self.win_w as f32;
-        let h = self.win_h as f32;
-        self.render_simple_filter_and_action(
-            "Filter connections by process, port, remote IP, or state...",
-            if self.selected_net_idx.is_some() { Some(("End Owner Process", ArgusHit::EndNetOwner, true)) } else { None },
-            local_x,
-            local_y,
-        );
+    unsafe fn render_network(&mut self, local_x: f32, local_y: f32) {
+        unsafe {
+            let w = self.win_w as f32;
+            let h = self.win_h as f32;
+            self.render_simple_filter_and_action(
+                "Filter connections by process, port, remote IP, or state...",
+                if self.selected_net_idx.is_some() {
+                    Some(("End Owner Process", ArgusHit::EndNetOwner, true))
+                } else {
+                    None
+                },
+                local_x,
+                local_y,
+            );
 
-        let hdr_y = 136.0;
-        self.draw_text("PROTO", &self.header_fmt, D2D_RECT_F { left: 26.0, top: hdr_y, right: 82.0, bottom: hdr_y + 20.0 }, &self.muted_brush);
-        self.draw_text("PROCESS (PID)", &self.header_fmt, D2D_RECT_F { left: 86.0, top: hdr_y, right: 320.0, bottom: hdr_y + 20.0 }, &self.muted_brush);
-        self.draw_text("LOCAL ENDPOINT", &self.header_fmt, D2D_RECT_F { left: 325.0, top: hdr_y, right: 540.0, bottom: hdr_y + 20.0 }, &self.muted_brush);
-        self.draw_text("REMOTE ENDPOINT", &self.header_fmt, D2D_RECT_F { left: 545.0, top: hdr_y, right: 775.0, bottom: hdr_y + 20.0 }, &self.muted_brush);
-        self.draw_text("STATE", &self.header_fmt, D2D_RECT_F { left: 785.0, top: hdr_y, right: w - 26.0, bottom: hdr_y + 20.0 }, &self.muted_brush);
+            let hdr_y = 136.0;
+            self.draw_text(
+                "PROTO",
+                &self.header_fmt,
+                D2D_RECT_F {
+                    left: 26.0,
+                    top: hdr_y,
+                    right: 82.0,
+                    bottom: hdr_y + 20.0,
+                },
+                &self.muted_brush,
+            );
+            self.draw_text(
+                "PROCESS (PID)",
+                &self.header_fmt,
+                D2D_RECT_F {
+                    left: 86.0,
+                    top: hdr_y,
+                    right: 320.0,
+                    bottom: hdr_y + 20.0,
+                },
+                &self.muted_brush,
+            );
+            self.draw_text(
+                "LOCAL ENDPOINT",
+                &self.header_fmt,
+                D2D_RECT_F {
+                    left: 325.0,
+                    top: hdr_y,
+                    right: 540.0,
+                    bottom: hdr_y + 20.0,
+                },
+                &self.muted_brush,
+            );
+            self.draw_text(
+                "REMOTE ENDPOINT",
+                &self.header_fmt,
+                D2D_RECT_F {
+                    left: 545.0,
+                    top: hdr_y,
+                    right: 775.0,
+                    bottom: hdr_y + 20.0,
+                },
+                &self.muted_brush,
+            );
+            self.draw_text(
+                "STATE",
+                &self.header_fmt,
+                D2D_RECT_F {
+                    left: 785.0,
+                    top: hdr_y,
+                    right: w - 26.0,
+                    bottom: hdr_y + 20.0,
+                },
+                &self.muted_brush,
+            );
 
-        let filtered = self.filtered_net_indices();
-        let list_top = 160.0;
-        let vis_rows = ((h - 22.0 - list_top) / ROW_H).floor().max(1.0) as usize;
-        let max_scroll = filtered.len().saturating_sub(vis_rows);
-        self.scroll_offset = self.scroll_offset.min(max_scroll);
+            let filtered = self.filtered_net_indices();
+            let list_top = 160.0;
+            let vis_rows = ((h - 22.0 - list_top) / ROW_H).floor().max(1.0) as usize;
+            let max_scroll = filtered.len().saturating_sub(vis_rows);
+            self.scroll_offset = self.scroll_offset.min(max_scroll);
 
-        for (slot, &idx) in filtered.iter().skip(self.scroll_offset).take(vis_rows).enumerate() {
-            let c = &self.net_conns[idx];
-            let view_idx = self.scroll_offset + slot;
-            let ry = list_top + slot as f32 * ROW_H;
-            let row_r = D2D_RECT_F { left: 22.0, top: ry, right: w - 22.0, bottom: ry + ROW_H - 2.0 };
-            let is_sel = self.selected_net_idx == Some(view_idx);
-            if is_sel {
-                self.draw_pill(row_r, 6.0, &self.row_sel_brush, false);
-            } else if point_in(local_x, local_y, row_r) || slot % 2 == 1 {
-                self.draw_pill(row_r, 6.0, &self.row_alt_brush, false);
+            for (slot, &idx) in filtered
+                .iter()
+                .skip(self.scroll_offset)
+                .take(vis_rows)
+                .enumerate()
+            {
+                let c = &self.net_conns[idx];
+                let view_idx = self.scroll_offset + slot;
+                let ry = list_top + slot as f32 * ROW_H;
+                let row_r = D2D_RECT_F {
+                    left: 22.0,
+                    top: ry,
+                    right: w - 22.0,
+                    bottom: ry + ROW_H - 2.0,
+                };
+                let is_sel = self.selected_net_idx == Some(view_idx);
+                if is_sel {
+                    self.draw_pill(row_r, 6.0, &self.row_sel_brush, false);
+                } else if point_in(local_x, local_y, row_r) || slot % 2 == 1 {
+                    self.draw_pill(row_r, 6.0, &self.row_alt_brush, false);
+                }
+
+                self.draw_text(
+                    c.proto,
+                    &self.body_fmt,
+                    D2D_RECT_F {
+                        left: 26.0,
+                        top: ry,
+                        right: 82.0,
+                        bottom: ry + ROW_H,
+                    },
+                    &self.accent_brush,
+                );
+                self.draw_text(
+                    &format!("{} ({})", c.proc_name, c.pid),
+                    &self.body_fmt,
+                    D2D_RECT_F {
+                        left: 86.0,
+                        top: ry,
+                        right: 320.0,
+                        bottom: ry + ROW_H,
+                    },
+                    &self.text_brush,
+                );
+                self.draw_text(
+                    &format!("{}:{}", c.local_addr, c.local_port),
+                    &self.body_fmt,
+                    D2D_RECT_F {
+                        left: 325.0,
+                        top: ry,
+                        right: 540.0,
+                        bottom: ry + ROW_H,
+                    },
+                    &self.muted_brush,
+                );
+                let remote = if c.remote_port == 0 {
+                    c.remote_addr.clone()
+                } else {
+                    format!("{}:{}", c.remote_addr, c.remote_port)
+                };
+                self.draw_text(
+                    &remote,
+                    &self.body_fmt,
+                    D2D_RECT_F {
+                        left: 545.0,
+                        top: ry,
+                        right: 775.0,
+                        bottom: ry + ROW_H,
+                    },
+                    &self.text_brush,
+                );
+                let st_brush = match c.state {
+                    "ESTABLISHED" => &self.green_brush,
+                    "LISTEN" => &self.accent_brush,
+                    "CLOSE_WAIT" => &self.amber_brush,
+                    _ => &self.muted_brush,
+                };
+                self.draw_text(
+                    c.state,
+                    &self.body_fmt,
+                    D2D_RECT_F {
+                        left: 785.0,
+                        top: ry,
+                        right: w - 26.0,
+                        bottom: ry + ROW_H,
+                    },
+                    st_brush,
+                );
+                self.hits.push((row_r, ArgusHit::SelectNetRow(view_idx)));
             }
-
-            self.draw_text(c.proto, &self.body_fmt, D2D_RECT_F { left: 26.0, top: ry, right: 82.0, bottom: ry + ROW_H }, &self.accent_brush);
-            self.draw_text(&format!("{} ({})", c.proc_name, c.pid), &self.body_fmt, D2D_RECT_F { left: 86.0, top: ry, right: 320.0, bottom: ry + ROW_H }, &self.text_brush);
-            self.draw_text(&format!("{}:{}", c.local_addr, c.local_port), &self.body_fmt, D2D_RECT_F { left: 325.0, top: ry, right: 540.0, bottom: ry + ROW_H }, &self.muted_brush);
-            let remote = if c.remote_port == 0 { c.remote_addr.clone() } else { format!("{}:{}", c.remote_addr, c.remote_port) };
-            self.draw_text(&remote, &self.body_fmt, D2D_RECT_F { left: 545.0, top: ry, right: 775.0, bottom: ry + ROW_H }, &self.text_brush);
-            let st_brush = match c.state {
-                "ESTABLISHED" => &self.green_brush,
-                "LISTEN" => &self.accent_brush,
-                "CLOSE_WAIT" => &self.amber_brush,
-                _ => &self.muted_brush,
-            };
-            self.draw_text(c.state, &self.body_fmt, D2D_RECT_F { left: 785.0, top: ry, right: w - 26.0, bottom: ry + ROW_H }, st_brush);
-            self.hits.push((row_r, ArgusHit::SelectNetRow(view_idx)));
         }
-    }}
+    }
 
     fn filtered_service_indices(&self) -> Vec<usize> {
         let q = self.search_query.trim().to_ascii_lowercase();
@@ -1692,74 +2598,218 @@ impl ArgusWindow {
             .collect()
     }
 
-    unsafe fn render_services(&mut self, local_x: f32, local_y: f32) { unsafe {
-        let w = self.win_w as f32;
-        let h = self.win_h as f32;
+    unsafe fn render_services(&mut self, local_x: f32, local_y: f32) {
+        unsafe {
+            let w = self.win_w as f32;
+            let h = self.win_h as f32;
 
-        // Filter bar + Start / Stop / Restart buttons
-        let act_w = 248.0;
-        let search_r = D2D_RECT_F { left: 22.0, top: 96.0, right: w - 22.0 - act_w, bottom: 124.0 };
-        self.draw_pill(search_r, 8.0, &self.card_brush, true);
-        let hint = if self.search_query.is_empty() {
-            "Filter Windows Services by display or service name..."
-        } else {
-            self.search_query.as_str()
-        };
-        self.draw_text(hint, &self.body_fmt, D2D_RECT_F { left: 32.0, top: 96.0, right: search_r.right - 26.0, bottom: 124.0 }, if self.search_query.is_empty() { &self.muted_brush } else { &self.text_brush });
-        if !self.search_query.is_empty() {
-            let clr = D2D_RECT_F { left: search_r.right - 24.0, top: 98.0, right: search_r.right - 4.0, bottom: 122.0 };
-            self.draw_text("×", &self.center_fmt, clr, &self.muted_brush);
-            self.hits.push((clr, ArgusHit::ClearSearch));
-        }
-
-        let mut bx = search_r.right + 10.0;
-        for (lbl, act, is_danger) in [("Start", "start", false), ("Stop", "stop", true), ("Restart", "restart", false)] {
-            let r = D2D_RECT_F { left: bx, top: 96.0, right: bx + 74.0, bottom: 124.0 };
-            let enabled = self.selected_service_idx.is_some();
-            self.draw_pill(r, 7.0, if enabled && point_in(local_x, local_y, r) { &self.accent_dim_brush } else { &self.card_brush }, true);
-            let br = if !enabled { &self.muted_brush } else if is_danger { &self.danger_brush } else { &self.text_brush };
-            self.draw_text(lbl, &self.center_fmt, r, br);
-            if enabled {
-                self.hits.push((r, ArgusHit::ServiceAction(act)));
-            }
-            bx += 80.0;
-        }
-
-        let hdr_y = 136.0;
-        self.draw_text("DISPLAY NAME", &self.header_fmt, D2D_RECT_F { left: 26.0, top: hdr_y, right: 440.0, bottom: hdr_y + 20.0 }, &self.muted_brush);
-        self.draw_text("SERVICE NAME", &self.header_fmt, D2D_RECT_F { left: 445.0, top: hdr_y, right: 700.0, bottom: hdr_y + 20.0 }, &self.muted_brush);
-        self.draw_text("STATE", &self.header_fmt, D2D_RECT_F { left: 710.0, top: hdr_y, right: 820.0, bottom: hdr_y + 20.0 }, &self.muted_brush);
-        self.draw_text("PID", &self.header_fmt, D2D_RECT_F { left: 830.0, top: hdr_y, right: w - 26.0, bottom: hdr_y + 20.0 }, &self.muted_brush);
-
-        let filtered = self.filtered_service_indices();
-        let list_top = 160.0;
-        let vis_rows = ((h - 22.0 - list_top) / ROW_H).floor().max(1.0) as usize;
-        let max_scroll = filtered.len().saturating_sub(vis_rows);
-        self.scroll_offset = self.scroll_offset.min(max_scroll);
-
-        for (slot, &idx) in filtered.iter().skip(self.scroll_offset).take(vis_rows).enumerate() {
-            let s = &self.services[idx];
-            let view_idx = self.scroll_offset + slot;
-            let ry = list_top + slot as f32 * ROW_H;
-            let row_r = D2D_RECT_F { left: 22.0, top: ry, right: w - 22.0, bottom: ry + ROW_H - 2.0 };
-            if self.selected_service_idx == Some(view_idx) {
-                self.draw_pill(row_r, 6.0, &self.row_sel_brush, false);
-            } else if point_in(local_x, local_y, row_r) || slot % 2 == 1 {
-                self.draw_pill(row_r, 6.0, &self.row_alt_brush, false);
-            }
-            self.draw_text(&s.display_name, &self.body_fmt, D2D_RECT_F { left: 28.0, top: ry, right: 440.0, bottom: ry + ROW_H }, &self.text_brush);
-            self.draw_text(&s.name, &self.body_fmt, D2D_RECT_F { left: 445.0, top: ry, right: 700.0, bottom: ry + ROW_H }, &self.muted_brush);
-            let sb = match s.state {
-                ServiceState::Running => &self.green_brush,
-                ServiceState::Pending => &self.amber_brush,
-                ServiceState::Paused | ServiceState::Stopped => &self.muted_brush,
+            // Filter bar + Start / Stop / Restart buttons
+            let act_w = 248.0;
+            let search_r = D2D_RECT_F {
+                left: 22.0,
+                top: 96.0,
+                right: w - 22.0 - act_w,
+                bottom: 124.0,
             };
-            self.draw_text(s.state.label(), &self.body_fmt, D2D_RECT_F { left: 710.0, top: ry, right: 820.0, bottom: ry + ROW_H }, sb);
-            let pid_s = if s.pid > 0 { s.pid.to_string() } else { "-".to_string() };
-            self.draw_text(&pid_s, &self.body_fmt, D2D_RECT_F { left: 830.0, top: ry, right: w - 26.0, bottom: ry + ROW_H }, &self.muted_brush);
-            self.hits.push((row_r, ArgusHit::SelectService(view_idx)));
+            self.draw_pill(search_r, 8.0, &self.card_brush, true);
+            let hint = if self.search_query.is_empty() {
+                "Filter Windows Services by display or service name..."
+            } else {
+                self.search_query.as_str()
+            };
+            self.draw_text(
+                hint,
+                &self.body_fmt,
+                D2D_RECT_F {
+                    left: 32.0,
+                    top: 96.0,
+                    right: search_r.right - 26.0,
+                    bottom: 124.0,
+                },
+                if self.search_query.is_empty() {
+                    &self.muted_brush
+                } else {
+                    &self.text_brush
+                },
+            );
+            if !self.search_query.is_empty() {
+                let clr = D2D_RECT_F {
+                    left: search_r.right - 24.0,
+                    top: 98.0,
+                    right: search_r.right - 4.0,
+                    bottom: 122.0,
+                };
+                self.draw_text("×", &self.center_fmt, clr, &self.muted_brush);
+                self.hits.push((clr, ArgusHit::ClearSearch));
+            }
+
+            let mut bx = search_r.right + 10.0;
+            for (lbl, act, is_danger) in [
+                ("Start", "start", false),
+                ("Stop", "stop", true),
+                ("Restart", "restart", false),
+            ] {
+                let r = D2D_RECT_F {
+                    left: bx,
+                    top: 96.0,
+                    right: bx + 74.0,
+                    bottom: 124.0,
+                };
+                let enabled = self.selected_service_idx.is_some();
+                self.draw_pill(
+                    r,
+                    7.0,
+                    if enabled && point_in(local_x, local_y, r) {
+                        &self.accent_dim_brush
+                    } else {
+                        &self.card_brush
+                    },
+                    true,
+                );
+                let br = if !enabled {
+                    &self.muted_brush
+                } else if is_danger {
+                    &self.danger_brush
+                } else {
+                    &self.text_brush
+                };
+                self.draw_text(lbl, &self.center_fmt, r, br);
+                if enabled {
+                    self.hits.push((r, ArgusHit::ServiceAction(act)));
+                }
+                bx += 80.0;
+            }
+
+            let hdr_y = 136.0;
+            self.draw_text(
+                "DISPLAY NAME",
+                &self.header_fmt,
+                D2D_RECT_F {
+                    left: 26.0,
+                    top: hdr_y,
+                    right: 440.0,
+                    bottom: hdr_y + 20.0,
+                },
+                &self.muted_brush,
+            );
+            self.draw_text(
+                "SERVICE NAME",
+                &self.header_fmt,
+                D2D_RECT_F {
+                    left: 445.0,
+                    top: hdr_y,
+                    right: 700.0,
+                    bottom: hdr_y + 20.0,
+                },
+                &self.muted_brush,
+            );
+            self.draw_text(
+                "STATE",
+                &self.header_fmt,
+                D2D_RECT_F {
+                    left: 710.0,
+                    top: hdr_y,
+                    right: 820.0,
+                    bottom: hdr_y + 20.0,
+                },
+                &self.muted_brush,
+            );
+            self.draw_text(
+                "PID",
+                &self.header_fmt,
+                D2D_RECT_F {
+                    left: 830.0,
+                    top: hdr_y,
+                    right: w - 26.0,
+                    bottom: hdr_y + 20.0,
+                },
+                &self.muted_brush,
+            );
+
+            let filtered = self.filtered_service_indices();
+            let list_top = 160.0;
+            let vis_rows = ((h - 22.0 - list_top) / ROW_H).floor().max(1.0) as usize;
+            let max_scroll = filtered.len().saturating_sub(vis_rows);
+            self.scroll_offset = self.scroll_offset.min(max_scroll);
+
+            for (slot, &idx) in filtered
+                .iter()
+                .skip(self.scroll_offset)
+                .take(vis_rows)
+                .enumerate()
+            {
+                let s = &self.services[idx];
+                let view_idx = self.scroll_offset + slot;
+                let ry = list_top + slot as f32 * ROW_H;
+                let row_r = D2D_RECT_F {
+                    left: 22.0,
+                    top: ry,
+                    right: w - 22.0,
+                    bottom: ry + ROW_H - 2.0,
+                };
+                if self.selected_service_idx == Some(view_idx) {
+                    self.draw_pill(row_r, 6.0, &self.row_sel_brush, false);
+                } else if point_in(local_x, local_y, row_r) || slot % 2 == 1 {
+                    self.draw_pill(row_r, 6.0, &self.row_alt_brush, false);
+                }
+                self.draw_text(
+                    &s.display_name,
+                    &self.body_fmt,
+                    D2D_RECT_F {
+                        left: 28.0,
+                        top: ry,
+                        right: 440.0,
+                        bottom: ry + ROW_H,
+                    },
+                    &self.text_brush,
+                );
+                self.draw_text(
+                    &s.name,
+                    &self.body_fmt,
+                    D2D_RECT_F {
+                        left: 445.0,
+                        top: ry,
+                        right: 700.0,
+                        bottom: ry + ROW_H,
+                    },
+                    &self.muted_brush,
+                );
+                let sb = match s.state {
+                    ServiceState::Running => &self.green_brush,
+                    ServiceState::Pending => &self.amber_brush,
+                    ServiceState::Paused | ServiceState::Stopped => &self.muted_brush,
+                };
+                self.draw_text(
+                    s.state.label(),
+                    &self.body_fmt,
+                    D2D_RECT_F {
+                        left: 710.0,
+                        top: ry,
+                        right: 820.0,
+                        bottom: ry + ROW_H,
+                    },
+                    sb,
+                );
+                let pid_s = if s.pid > 0 {
+                    s.pid.to_string()
+                } else {
+                    "-".to_string()
+                };
+                self.draw_text(
+                    &pid_s,
+                    &self.body_fmt,
+                    D2D_RECT_F {
+                        left: 830.0,
+                        top: ry,
+                        right: w - 26.0,
+                        bottom: ry + ROW_H,
+                    },
+                    &self.muted_brush,
+                );
+                self.hits.push((row_r, ArgusHit::SelectService(view_idx)));
+            }
         }
-    }}
+    }
 
     fn filtered_startup_indices(&self) -> Vec<usize> {
         let q = self.search_query.trim().to_ascii_lowercase();
@@ -1775,140 +2825,413 @@ impl ArgusWindow {
             .collect()
     }
 
-    unsafe fn render_startup(&mut self, local_x: f32, local_y: f32) { unsafe {
-        let w = self.win_w as f32;
-        let h = self.win_h as f32;
-        let toggle_lbl = self
-            .selected_startup_idx
-            .and_then(|v| self.filtered_startup_indices().get(v).copied())
-            .and_then(|i| self.startup_items.get(i))
-            .map(|e| if e.enabled { "Disable Selected" } else { "Enable Selected" });
+    unsafe fn render_startup(&mut self, local_x: f32, local_y: f32) {
+        unsafe {
+            let w = self.win_w as f32;
+            let h = self.win_h as f32;
+            let toggle_lbl = self
+                .selected_startup_idx
+                .and_then(|v| self.filtered_startup_indices().get(v).copied())
+                .and_then(|i| self.startup_items.get(i))
+                .map(|e| {
+                    if e.enabled {
+                        "Disable Selected"
+                    } else {
+                        "Enable Selected"
+                    }
+                });
 
-        self.render_simple_filter_and_action(
-            "Filter startup programs by name or executable path...",
-            toggle_lbl.map(|lbl| (lbl, ArgusHit::ToggleStartupItem, false)),
-            local_x,
-            local_y,
-        );
+            self.render_simple_filter_and_action(
+                "Filter startup programs by name or executable path...",
+                toggle_lbl.map(|lbl| (lbl, ArgusHit::ToggleStartupItem, false)),
+                local_x,
+                local_y,
+            );
 
-        let hdr_y = 136.0;
-        self.draw_text("NAME", &self.header_fmt, D2D_RECT_F { left: 26.0, top: hdr_y, right: 260.0, bottom: hdr_y + 20.0 }, &self.muted_brush);
-        self.draw_text("SCOPE", &self.header_fmt, D2D_RECT_F { left: 265.0, top: hdr_y, right: 340.0, bottom: hdr_y + 20.0 }, &self.muted_brush);
-        self.draw_text("STATUS", &self.header_fmt, D2D_RECT_F { left: 345.0, top: hdr_y, right: 430.0, bottom: hdr_y + 20.0 }, &self.muted_brush);
-        self.draw_text("COMMAND", &self.header_fmt, D2D_RECT_F { left: 435.0, top: hdr_y, right: w - 26.0, bottom: hdr_y + 20.0 }, &self.muted_brush);
-
-        let filtered = self.filtered_startup_indices();
-        let list_top = 160.0;
-        let vis_rows = ((h - 22.0 - list_top) / ROW_H).floor().max(1.0) as usize;
-        let max_scroll = filtered.len().saturating_sub(vis_rows);
-        self.scroll_offset = self.scroll_offset.min(max_scroll);
-
-        for (slot, &idx) in filtered.iter().skip(self.scroll_offset).take(vis_rows).enumerate() {
-            let e = &self.startup_items[idx];
-            let view_idx = self.scroll_offset + slot;
-            let ry = list_top + slot as f32 * ROW_H;
-            let row_r = D2D_RECT_F { left: 22.0, top: ry, right: w - 22.0, bottom: ry + ROW_H - 2.0 };
-            if self.selected_startup_idx == Some(view_idx) {
-                self.draw_pill(row_r, 6.0, &self.row_sel_brush, false);
-            } else if point_in(local_x, local_y, row_r) || slot % 2 == 1 {
-                self.draw_pill(row_r, 6.0, &self.row_alt_brush, false);
-            }
-            self.draw_text(&e.name, &self.body_fmt, D2D_RECT_F { left: 28.0, top: ry, right: 260.0, bottom: ry + ROW_H }, &self.text_brush);
+            let hdr_y = 136.0;
             self.draw_text(
-                e.scope.label(),
-                &self.body_fmt,
-                D2D_RECT_F { left: 265.0, top: ry, right: 340.0, bottom: ry + ROW_H },
-                if e.scope == StartupScope::User { &self.accent_brush } else { &self.amber_brush },
+                "NAME",
+                &self.header_fmt,
+                D2D_RECT_F {
+                    left: 26.0,
+                    top: hdr_y,
+                    right: 260.0,
+                    bottom: hdr_y + 20.0,
+                },
+                &self.muted_brush,
             );
             self.draw_text(
-                if e.enabled { "Enabled" } else { "Disabled" },
-                &self.body_fmt,
-                D2D_RECT_F { left: 345.0, top: ry, right: 430.0, bottom: ry + ROW_H },
-                if e.enabled { &self.green_brush } else { &self.muted_brush },
+                "SCOPE",
+                &self.header_fmt,
+                D2D_RECT_F {
+                    left: 265.0,
+                    top: hdr_y,
+                    right: 340.0,
+                    bottom: hdr_y + 20.0,
+                },
+                &self.muted_brush,
             );
-            self.draw_text(&e.command, &self.body_fmt, D2D_RECT_F { left: 435.0, top: ry, right: w - 26.0, bottom: ry + ROW_H }, &self.muted_brush);
-            self.hits.push((row_r, ArgusHit::SelectStartup(view_idx)));
-        }
-    }}
+            self.draw_text(
+                "STATUS",
+                &self.header_fmt,
+                D2D_RECT_F {
+                    left: 345.0,
+                    top: hdr_y,
+                    right: 430.0,
+                    bottom: hdr_y + 20.0,
+                },
+                &self.muted_brush,
+            );
+            self.draw_text(
+                "COMMAND",
+                &self.header_fmt,
+                D2D_RECT_F {
+                    left: 435.0,
+                    top: hdr_y,
+                    right: w - 26.0,
+                    bottom: hdr_y + 20.0,
+                },
+                &self.muted_brush,
+            );
 
-    unsafe fn render_file_locks(&mut self, local_x: f32, local_y: f32) { unsafe {
-        let w = self.win_w as f32;
-        let h = self.win_h as f32;
+            let filtered = self.filtered_startup_indices();
+            let list_top = 160.0;
+            let vis_rows = ((h - 22.0 - list_top) / ROW_H).floor().max(1.0) as usize;
+            let max_scroll = filtered.len().saturating_sub(vis_rows);
+            self.scroll_offset = self.scroll_offset.min(max_scroll);
 
-        // Path box + Paste + Scan + Kill All
-        let path_r = D2D_RECT_F { left: 22.0, top: 96.0, right: w - 310.0, bottom: 126.0 };
-        self.draw_pill(path_r, 8.0, &self.card_brush, true);
-        let p_txt = if self.lock_path.is_empty() {
-            "Drop a locked file here or type/paste its full path..."
-        } else {
-            self.lock_path.as_str()
-        };
-        self.draw_text(
-            p_txt,
-            &self.body_fmt,
-            D2D_RECT_F { left: path_r.left + 10.0, top: path_r.top, right: path_r.right - 10.0, bottom: path_r.bottom },
-            if self.lock_path.is_empty() { &self.muted_brush } else { &self.text_brush },
-        );
-
-        let paste_r = D2D_RECT_F { left: path_r.right + 8.0, top: 96.0, right: path_r.right + 80.0, bottom: 126.0 };
-        self.draw_pill(paste_r, 8.0, if point_in(local_x, local_y, paste_r) { &self.accent_dim_brush } else { &self.card_brush }, true);
-        self.draw_text("Paste", &self.center_fmt, paste_r, &self.text_brush);
-        self.hits.push((paste_r, ArgusHit::PasteLockPath));
-
-        let scan_r = D2D_RECT_F { left: paste_r.right + 8.0, top: 96.0, right: paste_r.right + 98.0, bottom: 126.0 };
-        self.draw_pill(scan_r, 8.0, if point_in(local_x, local_y, scan_r) { &self.accent_dim_brush } else { &self.card_brush }, true);
-        self.draw_text("Check Locks", &self.center_fmt, scan_r, &self.accent_brush);
-        self.hits.push((scan_r, ArgusHit::InspectLocks));
-
-        let kill_all_r = D2D_RECT_F { left: scan_r.right + 8.0, top: 96.0, right: w - 22.0, bottom: 126.0 };
-        self.draw_pill(kill_all_r, 8.0, &self.card_brush, true);
-        self.draw_text(
-            "Kill Blockers",
-            &self.center_fmt,
-            kill_all_r,
-            if self.lock_results.is_empty() { &self.muted_brush } else { &self.danger_brush },
-        );
-        if !self.lock_results.is_empty() {
-            self.hits.push((kill_all_r, ArgusHit::KillAllLocks));
-        }
-
-        // Dropzone status banner
-        let info_r = D2D_RECT_F { left: 22.0, top: 134.0, right: w - 22.0, bottom: 164.0 };
-        self.draw_pill(info_r, 8.0, &self.row_alt_brush, true);
-        self.draw_text(
-            &self.lock_last_status,
-            &self.body_fmt,
-            D2D_RECT_F { left: 34.0, top: 134.0, right: w - 34.0, bottom: 164.0 },
-            if self.lock_results.is_empty() { &self.muted_brush } else { &self.amber_brush },
-        );
-
-        let hdr_y = 172.0;
-        self.draw_text("PID", &self.header_fmt, D2D_RECT_F { left: 26.0, top: hdr_y, right: 100.0, bottom: hdr_y + 20.0 }, &self.muted_brush);
-        self.draw_text("APPLICATION", &self.header_fmt, D2D_RECT_F { left: 105.0, top: hdr_y, right: 470.0, bottom: hdr_y + 20.0 }, &self.muted_brush);
-        self.draw_text("TYPE", &self.header_fmt, D2D_RECT_F { left: 480.0, top: hdr_y, right: 610.0, bottom: hdr_y + 20.0 }, &self.muted_brush);
-        self.draw_text("SERVICE", &self.header_fmt, D2D_RECT_F { left: 620.0, top: hdr_y, right: w - 120.0, bottom: hdr_y + 20.0 }, &self.muted_brush);
-        self.draw_text("ACTION", &self.header_fmt, D2D_RECT_F { left: w - 110.0, top: hdr_y, right: w - 26.0, bottom: hdr_y + 20.0 }, &self.muted_brush);
-
-        let list_top = 196.0;
-        let vis_rows = ((h - 22.0 - list_top) / ROW_H).floor().max(1.0) as usize;
-        for (slot, lock) in self.lock_results.iter().skip(self.scroll_offset).take(vis_rows).enumerate() {
-            let ry = list_top + slot as f32 * ROW_H;
-            let row_r = D2D_RECT_F { left: 22.0, top: ry, right: w - 22.0, bottom: ry + ROW_H - 2.0 };
-            if slot % 2 == 1 {
-                self.draw_pill(row_r, 6.0, &self.row_alt_brush, false);
+            for (slot, &idx) in filtered
+                .iter()
+                .skip(self.scroll_offset)
+                .take(vis_rows)
+                .enumerate()
+            {
+                let e = &self.startup_items[idx];
+                let view_idx = self.scroll_offset + slot;
+                let ry = list_top + slot as f32 * ROW_H;
+                let row_r = D2D_RECT_F {
+                    left: 22.0,
+                    top: ry,
+                    right: w - 22.0,
+                    bottom: ry + ROW_H - 2.0,
+                };
+                if self.selected_startup_idx == Some(view_idx) {
+                    self.draw_pill(row_r, 6.0, &self.row_sel_brush, false);
+                } else if point_in(local_x, local_y, row_r) || slot % 2 == 1 {
+                    self.draw_pill(row_r, 6.0, &self.row_alt_brush, false);
+                }
+                self.draw_text(
+                    &e.name,
+                    &self.body_fmt,
+                    D2D_RECT_F {
+                        left: 28.0,
+                        top: ry,
+                        right: 260.0,
+                        bottom: ry + ROW_H,
+                    },
+                    &self.text_brush,
+                );
+                self.draw_text(
+                    e.scope.label(),
+                    &self.body_fmt,
+                    D2D_RECT_F {
+                        left: 265.0,
+                        top: ry,
+                        right: 340.0,
+                        bottom: ry + ROW_H,
+                    },
+                    if e.scope == StartupScope::User {
+                        &self.accent_brush
+                    } else {
+                        &self.amber_brush
+                    },
+                );
+                self.draw_text(
+                    if e.enabled { "Enabled" } else { "Disabled" },
+                    &self.body_fmt,
+                    D2D_RECT_F {
+                        left: 345.0,
+                        top: ry,
+                        right: 430.0,
+                        bottom: ry + ROW_H,
+                    },
+                    if e.enabled {
+                        &self.green_brush
+                    } else {
+                        &self.muted_brush
+                    },
+                );
+                self.draw_text(
+                    &e.command,
+                    &self.body_fmt,
+                    D2D_RECT_F {
+                        left: 435.0,
+                        top: ry,
+                        right: w - 26.0,
+                        bottom: ry + ROW_H,
+                    },
+                    &self.muted_brush,
+                );
+                self.hits.push((row_r, ArgusHit::SelectStartup(view_idx)));
             }
-            self.draw_text(&lock.pid.to_string(), &self.body_fmt, D2D_RECT_F { left: 28.0, top: ry, right: 100.0, bottom: ry + ROW_H }, &self.accent_brush);
-            self.draw_text(&lock.app_name, &self.body_fmt, D2D_RECT_F { left: 105.0, top: ry, right: 470.0, bottom: ry + ROW_H }, &self.text_brush);
-            self.draw_text(lock.app_type, &self.body_fmt, D2D_RECT_F { left: 480.0, top: ry, right: 610.0, bottom: ry + ROW_H }, &self.muted_brush);
-            let svc_s = if lock.service_name.is_empty() { "-" } else { lock.service_name.as_str() };
-            self.draw_text(svc_s, &self.body_fmt, D2D_RECT_F { left: 620.0, top: ry, right: w - 120.0, bottom: ry + ROW_H }, &self.muted_brush);
-
-            let kill_r = D2D_RECT_F { left: w - 108.0, top: ry + 2.0, right: w - 26.0, bottom: ry + ROW_H - 4.0 };
-            self.draw_pill(kill_r, 6.0, &self.card_brush, true);
-            self.draw_text("End Lock", &self.center_fmt, kill_r, &self.danger_brush);
-            self.hits.push((kill_r, ArgusHit::KillLockPid(lock.pid)));
         }
-    }}
+    }
+
+    unsafe fn render_file_locks(&mut self, local_x: f32, local_y: f32) {
+        unsafe {
+            let w = self.win_w as f32;
+            let h = self.win_h as f32;
+
+            // Path box + Paste + Scan + Kill All
+            let path_r = D2D_RECT_F {
+                left: 22.0,
+                top: 96.0,
+                right: w - 310.0,
+                bottom: 126.0,
+            };
+            self.draw_pill(path_r, 8.0, &self.card_brush, true);
+            let p_txt = if self.lock_path.is_empty() {
+                "Drop a locked file here or type/paste its full path..."
+            } else {
+                self.lock_path.as_str()
+            };
+            self.draw_text(
+                p_txt,
+                &self.body_fmt,
+                D2D_RECT_F {
+                    left: path_r.left + 10.0,
+                    top: path_r.top,
+                    right: path_r.right - 10.0,
+                    bottom: path_r.bottom,
+                },
+                if self.lock_path.is_empty() {
+                    &self.muted_brush
+                } else {
+                    &self.text_brush
+                },
+            );
+
+            let paste_r = D2D_RECT_F {
+                left: path_r.right + 8.0,
+                top: 96.0,
+                right: path_r.right + 80.0,
+                bottom: 126.0,
+            };
+            self.draw_pill(
+                paste_r,
+                8.0,
+                if point_in(local_x, local_y, paste_r) {
+                    &self.accent_dim_brush
+                } else {
+                    &self.card_brush
+                },
+                true,
+            );
+            self.draw_text("Paste", &self.center_fmt, paste_r, &self.text_brush);
+            self.hits.push((paste_r, ArgusHit::PasteLockPath));
+
+            let scan_r = D2D_RECT_F {
+                left: paste_r.right + 8.0,
+                top: 96.0,
+                right: paste_r.right + 98.0,
+                bottom: 126.0,
+            };
+            self.draw_pill(
+                scan_r,
+                8.0,
+                if point_in(local_x, local_y, scan_r) {
+                    &self.accent_dim_brush
+                } else {
+                    &self.card_brush
+                },
+                true,
+            );
+            self.draw_text("Check Locks", &self.center_fmt, scan_r, &self.accent_brush);
+            self.hits.push((scan_r, ArgusHit::InspectLocks));
+
+            let kill_all_r = D2D_RECT_F {
+                left: scan_r.right + 8.0,
+                top: 96.0,
+                right: w - 22.0,
+                bottom: 126.0,
+            };
+            self.draw_pill(kill_all_r, 8.0, &self.card_brush, true);
+            self.draw_text(
+                "Kill Blockers",
+                &self.center_fmt,
+                kill_all_r,
+                if self.lock_results.is_empty() {
+                    &self.muted_brush
+                } else {
+                    &self.danger_brush
+                },
+            );
+            if !self.lock_results.is_empty() {
+                self.hits.push((kill_all_r, ArgusHit::KillAllLocks));
+            }
+
+            // Dropzone status banner
+            let info_r = D2D_RECT_F {
+                left: 22.0,
+                top: 134.0,
+                right: w - 22.0,
+                bottom: 164.0,
+            };
+            self.draw_pill(info_r, 8.0, &self.row_alt_brush, true);
+            self.draw_text(
+                &self.lock_last_status,
+                &self.body_fmt,
+                D2D_RECT_F {
+                    left: 34.0,
+                    top: 134.0,
+                    right: w - 34.0,
+                    bottom: 164.0,
+                },
+                if self.lock_results.is_empty() {
+                    &self.muted_brush
+                } else {
+                    &self.amber_brush
+                },
+            );
+
+            let hdr_y = 172.0;
+            self.draw_text(
+                "PID",
+                &self.header_fmt,
+                D2D_RECT_F {
+                    left: 26.0,
+                    top: hdr_y,
+                    right: 100.0,
+                    bottom: hdr_y + 20.0,
+                },
+                &self.muted_brush,
+            );
+            self.draw_text(
+                "APPLICATION",
+                &self.header_fmt,
+                D2D_RECT_F {
+                    left: 105.0,
+                    top: hdr_y,
+                    right: 470.0,
+                    bottom: hdr_y + 20.0,
+                },
+                &self.muted_brush,
+            );
+            self.draw_text(
+                "TYPE",
+                &self.header_fmt,
+                D2D_RECT_F {
+                    left: 480.0,
+                    top: hdr_y,
+                    right: 610.0,
+                    bottom: hdr_y + 20.0,
+                },
+                &self.muted_brush,
+            );
+            self.draw_text(
+                "SERVICE",
+                &self.header_fmt,
+                D2D_RECT_F {
+                    left: 620.0,
+                    top: hdr_y,
+                    right: w - 120.0,
+                    bottom: hdr_y + 20.0,
+                },
+                &self.muted_brush,
+            );
+            self.draw_text(
+                "ACTION",
+                &self.header_fmt,
+                D2D_RECT_F {
+                    left: w - 110.0,
+                    top: hdr_y,
+                    right: w - 26.0,
+                    bottom: hdr_y + 20.0,
+                },
+                &self.muted_brush,
+            );
+
+            let list_top = 196.0;
+            let vis_rows = ((h - 22.0 - list_top) / ROW_H).floor().max(1.0) as usize;
+            for (slot, lock) in self
+                .lock_results
+                .iter()
+                .skip(self.scroll_offset)
+                .take(vis_rows)
+                .enumerate()
+            {
+                let ry = list_top + slot as f32 * ROW_H;
+                let row_r = D2D_RECT_F {
+                    left: 22.0,
+                    top: ry,
+                    right: w - 22.0,
+                    bottom: ry + ROW_H - 2.0,
+                };
+                if slot % 2 == 1 {
+                    self.draw_pill(row_r, 6.0, &self.row_alt_brush, false);
+                }
+                self.draw_text(
+                    &lock.pid.to_string(),
+                    &self.body_fmt,
+                    D2D_RECT_F {
+                        left: 28.0,
+                        top: ry,
+                        right: 100.0,
+                        bottom: ry + ROW_H,
+                    },
+                    &self.accent_brush,
+                );
+                self.draw_text(
+                    &lock.app_name,
+                    &self.body_fmt,
+                    D2D_RECT_F {
+                        left: 105.0,
+                        top: ry,
+                        right: 470.0,
+                        bottom: ry + ROW_H,
+                    },
+                    &self.text_brush,
+                );
+                self.draw_text(
+                    lock.app_type,
+                    &self.body_fmt,
+                    D2D_RECT_F {
+                        left: 480.0,
+                        top: ry,
+                        right: 610.0,
+                        bottom: ry + ROW_H,
+                    },
+                    &self.muted_brush,
+                );
+                let svc_s = if lock.service_name.is_empty() {
+                    "-"
+                } else {
+                    lock.service_name.as_str()
+                };
+                self.draw_text(
+                    svc_s,
+                    &self.body_fmt,
+                    D2D_RECT_F {
+                        left: 620.0,
+                        top: ry,
+                        right: w - 120.0,
+                        bottom: ry + ROW_H,
+                    },
+                    &self.muted_brush,
+                );
+
+                let kill_r = D2D_RECT_F {
+                    left: w - 108.0,
+                    top: ry + 2.0,
+                    right: w - 26.0,
+                    bottom: ry + ROW_H - 4.0,
+                };
+                self.draw_pill(kill_r, 6.0, &self.card_brush, true);
+                self.draw_text("End Lock", &self.center_fmt, kill_r, &self.danger_brush);
+                self.hits.push((kill_r, ArgusHit::KillLockPid(lock.pid)));
+            }
+        }
+    }
 
     unsafe fn render_simple_filter_and_action(
         &mut self,
@@ -1916,36 +3239,79 @@ impl ArgusWindow {
         action_btn: Option<(&str, ArgusHit, bool)>,
         local_x: f32,
         local_y: f32,
-    ) { unsafe {
-        let w = self.win_w as f32;
-        let btn_w = if action_btn.is_some() { 164.0 } else { 0.0 };
-        let search_r = D2D_RECT_F {
-            left: 22.0,
-            top: 96.0,
-            right: w - 22.0 - btn_w,
-            bottom: 124.0,
-        };
-        self.draw_pill(search_r, 8.0, &self.card_brush, true);
-        let txt = if self.search_query.is_empty() { placeholder } else { self.search_query.as_str() };
-        self.draw_text(
-            txt,
-            &self.body_fmt,
-            D2D_RECT_F { left: 32.0, top: 96.0, right: search_r.right - 26.0, bottom: 124.0 },
-            if self.search_query.is_empty() { &self.muted_brush } else { &self.text_brush },
-        );
-        if !self.search_query.is_empty() {
-            let clr = D2D_RECT_F { left: search_r.right - 24.0, top: 98.0, right: search_r.right - 4.0, bottom: 122.0 };
-            self.draw_text("×", &self.center_fmt, clr, &self.muted_brush);
-            self.hits.push((clr, ArgusHit::ClearSearch));
+    ) {
+        unsafe {
+            let w = self.win_w as f32;
+            let btn_w = if action_btn.is_some() { 164.0 } else { 0.0 };
+            let search_r = D2D_RECT_F {
+                left: 22.0,
+                top: 96.0,
+                right: w - 22.0 - btn_w,
+                bottom: 124.0,
+            };
+            self.draw_pill(search_r, 8.0, &self.card_brush, true);
+            let txt = if self.search_query.is_empty() {
+                placeholder
+            } else {
+                self.search_query.as_str()
+            };
+            self.draw_text(
+                txt,
+                &self.body_fmt,
+                D2D_RECT_F {
+                    left: 32.0,
+                    top: 96.0,
+                    right: search_r.right - 26.0,
+                    bottom: 124.0,
+                },
+                if self.search_query.is_empty() {
+                    &self.muted_brush
+                } else {
+                    &self.text_brush
+                },
+            );
+            if !self.search_query.is_empty() {
+                let clr = D2D_RECT_F {
+                    left: search_r.right - 24.0,
+                    top: 98.0,
+                    right: search_r.right - 4.0,
+                    bottom: 122.0,
+                };
+                self.draw_text("×", &self.center_fmt, clr, &self.muted_brush);
+                self.hits.push((clr, ArgusHit::ClearSearch));
+            }
+            if let Some((lbl, hit, danger)) = action_btn {
+                let act_r = D2D_RECT_F {
+                    left: search_r.right + 10.0,
+                    top: 96.0,
+                    right: w - 22.0,
+                    bottom: 124.0,
+                };
+                let hovered = point_in(local_x, local_y, act_r);
+                self.draw_pill(
+                    act_r,
+                    7.0,
+                    if hovered {
+                        &self.accent_dim_brush
+                    } else {
+                        &self.card_brush
+                    },
+                    true,
+                );
+                self.draw_text(
+                    lbl,
+                    &self.center_fmt,
+                    act_r,
+                    if danger {
+                        &self.danger_brush
+                    } else {
+                        &self.accent_brush
+                    },
+                );
+                self.hits.push((act_r, hit));
+            }
         }
-        if let Some((lbl, hit, danger)) = action_btn {
-            let act_r = D2D_RECT_F { left: search_r.right + 10.0, top: 96.0, right: w - 22.0, bottom: 124.0 };
-            let hovered = point_in(local_x, local_y, act_r);
-            self.draw_pill(act_r, 7.0, if hovered { &self.accent_dim_brush } else { &self.card_brush }, true);
-            self.draw_text(lbl, &self.center_fmt, act_r, if danger { &self.danger_brush } else { &self.accent_brush });
-            self.hits.push((act_r, hit));
-        }
-    }}
+    }
 
     unsafe fn draw_pill(
         &self,
@@ -1953,13 +3319,20 @@ impl ArgusWindow {
         radius: f32,
         fill: &ID2D1SolidColorBrush,
         stroke: bool,
-    ) { unsafe {
-        let rr = D2D1_ROUNDED_RECT { rect, radiusX: radius, radiusY: radius };
-        self.d2d_ctx.FillRoundedRectangle(&rr, fill);
-        if stroke {
-            self.d2d_ctx.DrawRoundedRectangle(&rr, &self.rim_brush, 0.9, None);
+    ) {
+        unsafe {
+            let rr = D2D1_ROUNDED_RECT {
+                rect,
+                radiusX: radius,
+                radiusY: radius,
+            };
+            self.d2d_ctx.FillRoundedRectangle(&rr, fill);
+            if stroke {
+                self.d2d_ctx
+                    .DrawRoundedRectangle(&rr, &self.rim_brush, 0.9, None);
+            }
         }
-    }}
+    }
 
     unsafe fn draw_text(
         &self,
@@ -1967,17 +3340,19 @@ impl ArgusWindow {
         fmt: &IDWriteTextFormat,
         rect: D2D_RECT_F,
         brush: &ID2D1SolidColorBrush,
-    ) { unsafe {
-        let wide: Vec<u16> = text.encode_utf16().collect();
-        self.d2d_ctx.DrawText(
-            &wide,
-            fmt,
-            &rect,
-            brush,
-            D2D1_DRAW_TEXT_OPTIONS_CLIP,
-            DWRITE_MEASURING_MODE_NATURAL,
-        );
-    }}
+    ) {
+        unsafe {
+            let wide: Vec<u16> = text.encode_utf16().collect();
+            self.d2d_ctx.DrawText(
+                &wide,
+                fmt,
+                &rect,
+                brush,
+                D2D1_DRAW_TEXT_OPTIONS_CLIP,
+                DWRITE_MEASURING_MODE_NATURAL,
+            );
+        }
+    }
 
     unsafe fn draw_sparkline(
         &self,
@@ -1986,45 +3361,56 @@ impl ArgusWindow {
         max_val: f32,
         brush: &ID2D1SolidColorBrush,
         scrub_idx: Option<usize>,
-    ) { unsafe {
-        let w = (rect.right - rect.left).max(1.0);
-        let h = (rect.bottom - rect.top).max(1.0);
-        self.d2d_ctx.DrawLine(
-            D2D_POINT_2F { X: rect.left, Y: rect.bottom },
-            D2D_POINT_2F { X: rect.right, Y: rect.bottom },
-            &self.rim_brush,
-            1.0,
-            None,
-        );
-        if vals.len() < 2 {
-            return;
-        }
-        let denom = max_val.max(0.01);
-        let step_x = w / (vals.len() - 1) as f32;
-        let mut prev = D2D_POINT_2F {
-            X: rect.left,
-            Y: rect.bottom - (vals[0] / denom).clamp(0.0, 1.0) * h,
-        };
-        for (i, &v) in vals.iter().enumerate().skip(1) {
-            let cur = D2D_POINT_2F {
-                X: rect.left + i as f32 * step_x,
-                Y: rect.bottom - (v / denom).clamp(0.0, 1.0) * h,
-            };
-            self.d2d_ctx.DrawLine(prev, cur, brush, 1.8, None);
-            prev = cur;
-        }
-        if let Some(si) = scrub_idx {
-            let idx = si.min(vals.len() - 1);
-            let sx = rect.left + idx as f32 * step_x;
+    ) {
+        unsafe {
+            let w = (rect.right - rect.left).max(1.0);
+            let h = (rect.bottom - rect.top).max(1.0);
             self.d2d_ctx.DrawLine(
-                D2D_POINT_2F { X: sx, Y: rect.top },
-                D2D_POINT_2F { X: sx, Y: rect.bottom },
-                &self.amber_brush,
-                1.5,
+                D2D_POINT_2F {
+                    X: rect.left,
+                    Y: rect.bottom,
+                },
+                D2D_POINT_2F {
+                    X: rect.right,
+                    Y: rect.bottom,
+                },
+                &self.rim_brush,
+                1.0,
                 None,
             );
+            if vals.len() < 2 {
+                return;
+            }
+            let denom = max_val.max(0.01);
+            let step_x = w / (vals.len() - 1) as f32;
+            let mut prev = D2D_POINT_2F {
+                X: rect.left,
+                Y: rect.bottom - (vals[0] / denom).clamp(0.0, 1.0) * h,
+            };
+            for (i, &v) in vals.iter().enumerate().skip(1) {
+                let cur = D2D_POINT_2F {
+                    X: rect.left + i as f32 * step_x,
+                    Y: rect.bottom - (v / denom).clamp(0.0, 1.0) * h,
+                };
+                self.d2d_ctx.DrawLine(prev, cur, brush, 1.8, None);
+                prev = cur;
+            }
+            if let Some(si) = scrub_idx {
+                let idx = si.min(vals.len() - 1);
+                let sx = rect.left + idx as f32 * step_x;
+                self.d2d_ctx.DrawLine(
+                    D2D_POINT_2F { X: sx, Y: rect.top },
+                    D2D_POINT_2F {
+                        X: sx,
+                        Y: rect.bottom,
+                    },
+                    &self.amber_brush,
+                    1.5,
+                    None,
+                );
+            }
         }
-    }}
+    }
 
     fn sort_processes(&mut self) {
         match self.sort_by {
@@ -2032,24 +3418,38 @@ impl ArgusWindow {
                 b.cpu_pct
                     .partial_cmp(&a.cpu_pct)
                     .unwrap_or(std::cmp::Ordering::Equal)
-                    .then_with(|| b.ram_mb.partial_cmp(&a.ram_mb).unwrap_or(std::cmp::Ordering::Equal))
+                    .then_with(|| {
+                        b.ram_mb
+                            .partial_cmp(&a.ram_mb)
+                            .unwrap_or(std::cmp::Ordering::Equal)
+                    })
             }),
             ProcSort::Ram => self.processes.sort_by(|a, b| {
                 b.ram_mb
                     .partial_cmp(&a.ram_mb)
                     .unwrap_or(std::cmp::Ordering::Equal)
-                    .then_with(|| b.cpu_pct.partial_cmp(&a.cpu_pct).unwrap_or(std::cmp::Ordering::Equal))
+                    .then_with(|| {
+                        b.cpu_pct
+                            .partial_cmp(&a.cpu_pct)
+                            .unwrap_or(std::cmp::Ordering::Equal)
+                    })
             }),
             ProcSort::Handles => self.processes.sort_by(|a, b| b.handles.cmp(&a.handles)),
-            ProcSort::Name => self
-                .processes
-                .sort_by(|a, b| a.name.to_ascii_lowercase().cmp(&b.name.to_ascii_lowercase())),
+            ProcSort::Name => self.processes.sort_by(|a, b| {
+                a.name
+                    .to_ascii_lowercase()
+                    .cmp(&b.name.to_ascii_lowercase())
+            }),
         }
     }
 
     fn sample_now(&mut self) {
         self.dirty = true;
-        let elapsed_secs = self.last_sample_at.elapsed().as_secs_f64().clamp(0.25, 10.0);
+        let elapsed_secs = self
+            .last_sample_at
+            .elapsed()
+            .as_secs_f64()
+            .clamp(0.25, 10.0);
         self.last_sample_at = Instant::now();
         self.vitals = self.telemetry.sample();
         self.gpu_pct = self.sampler.sample_gpu_pct();
@@ -2061,7 +3461,9 @@ impl ArgusWindow {
             self.drives = sample_drives();
         }
 
-        self.processes = self.sampler.collect_processes(elapsed_secs, self.vitals.cpu_cores);
+        self.processes = self
+            .sampler
+            .collect_processes(elapsed_secs, self.vitals.cpu_cores);
         self.app_groups = build_app_groups(&self.processes);
         self.sort_processes();
 
@@ -2070,7 +3472,11 @@ impl ArgusWindow {
             b.cpu_pct
                 .partial_cmp(&a.cpu_pct)
                 .unwrap_or(std::cmp::Ordering::Equal)
-                .then_with(|| b.ram_mb.partial_cmp(&a.ram_mb).unwrap_or(std::cmp::Ordering::Equal))
+                .then_with(|| {
+                    b.ram_mb
+                        .partial_cmp(&a.ram_mb)
+                        .unwrap_or(std::cmp::Ordering::Equal)
+                })
         });
         let top_consumers = top
             .into_iter()
@@ -2132,68 +3538,75 @@ unsafe extern "system" fn argus_wnd_proc(
     msg: u32,
     wparam: WPARAM,
     lparam: LPARAM,
-) -> LRESULT { unsafe {
-    match msg {
-        WM_LBUTTONDOWN => {
-            let x = (lparam.0 & 0xFFFF) as i16 as i32;
-            let y = ((lparam.0 >> 16) & 0xFFFF) as i16 as i32;
-            if y <= 54 && x <= 860 {
-                let _ = ReleaseCapture();
-                let _ = SendMessageW(hwnd, WM_NCLBUTTONDOWN, Some(WPARAM(HTCAPTION as usize)), Some(LPARAM(0)));
-                return LRESULT(0);
-            }
-            let ctrl = GetKeyState(VK_CONTROL.0 as i32) < 0;
-            ARGUS_CLICK_X.store(x, Ordering::SeqCst);
-            ARGUS_CLICK_Y.store(y, Ordering::SeqCst);
-            ARGUS_CLICK_CTRL.store(ctrl, Ordering::SeqCst);
-            ARGUS_CLICK_PENDING.store(true, Ordering::SeqCst);
-            LRESULT(0)
-        }
-        WM_MOUSEWHEEL => {
-            let delta = ((wparam.0 >> 16) & 0xFFFF) as i16 as i32;
-            ARGUS_WHEEL_DELTA.fetch_add(delta, Ordering::SeqCst);
-            LRESULT(0)
-        }
-        WM_DROPFILES => {
-            let hdrop = HDROP(wparam.0 as *mut _);
-            let mut buf = [0u16; 520];
-            let len = DragQueryFileW(hdrop, 0, Some(&mut buf));
-            if len > 0 {
-                let path = String::from_utf16_lossy(&buf[..len as usize]);
-                let cell = ARGUS_DROPPED_PATH.get_or_init(|| Mutex::new(None));
-                if let Ok(mut g) = cell.lock() {
-                    *g = Some(path);
+) -> LRESULT {
+    unsafe {
+        match msg {
+            WM_LBUTTONDOWN => {
+                let x = (lparam.0 & 0xFFFF) as i16 as i32;
+                let y = ((lparam.0 >> 16) & 0xFFFF) as i16 as i32;
+                if y <= 54 && x <= 860 {
+                    let _ = ReleaseCapture();
+                    let _ = SendMessageW(
+                        hwnd,
+                        WM_NCLBUTTONDOWN,
+                        Some(WPARAM(HTCAPTION as usize)),
+                        Some(LPARAM(0)),
+                    );
+                    return LRESULT(0);
                 }
+                let ctrl = GetKeyState(VK_CONTROL.0 as i32) < 0;
+                ARGUS_CLICK_X.store(x, Ordering::SeqCst);
+                ARGUS_CLICK_Y.store(y, Ordering::SeqCst);
+                ARGUS_CLICK_CTRL.store(ctrl, Ordering::SeqCst);
+                ARGUS_CLICK_PENDING.store(true, Ordering::SeqCst);
+                LRESULT(0)
             }
-            DragFinish(hdrop);
-            LRESULT(0)
-        }
-        WM_CHAR => {
-            if let Some(ch) = char::from_u32(wparam.0 as u32) {
-                if !ch.is_control() {
-                    push_argus_key(ArgusKey::Char(ch));
+            WM_MOUSEWHEEL => {
+                let delta = ((wparam.0 >> 16) & 0xFFFF) as i16 as i32;
+                ARGUS_WHEEL_DELTA.fetch_add(delta, Ordering::SeqCst);
+                LRESULT(0)
+            }
+            WM_DROPFILES => {
+                let hdrop = HDROP(wparam.0 as *mut _);
+                let mut buf = [0u16; 520];
+                let len = DragQueryFileW(hdrop, 0, Some(&mut buf));
+                if len > 0 {
+                    let path = String::from_utf16_lossy(&buf[..len as usize]);
+                    let cell = ARGUS_DROPPED_PATH.get_or_init(|| Mutex::new(None));
+                    if let Ok(mut g) = cell.lock() {
+                        *g = Some(path);
+                    }
                 }
+                DragFinish(hdrop);
+                LRESULT(0)
             }
-            LRESULT(0)
-        }
-        WM_KEYDOWN => {
-            let vk = wparam.0 as u16;
-            let ctrl = GetKeyState(VK_CONTROL.0 as i32) < 0;
-            if ctrl && vk == b'V' as u16 {
-                push_argus_key(ArgusKey::Paste);
-            } else if vk == VK_BACK.0 {
-                push_argus_key(ArgusKey::Backspace);
-            } else if vk == VK_UP.0 {
-                push_argus_key(ArgusKey::Up);
-            } else if vk == VK_DOWN.0 {
-                push_argus_key(ArgusKey::Down);
-            } else if vk == VK_RETURN.0 {
-                push_argus_key(ArgusKey::Enter);
-            } else if vk == VK_ESCAPE.0 {
-                push_argus_key(ArgusKey::Escape);
+            WM_CHAR => {
+                if let Some(ch) = char::from_u32(wparam.0 as u32) {
+                    if !ch.is_control() {
+                        push_argus_key(ArgusKey::Char(ch));
+                    }
+                }
+                LRESULT(0)
             }
-            LRESULT(0)
+            WM_KEYDOWN => {
+                let vk = wparam.0 as u16;
+                let ctrl = GetKeyState(VK_CONTROL.0 as i32) < 0;
+                if ctrl && vk == b'V' as u16 {
+                    push_argus_key(ArgusKey::Paste);
+                } else if vk == VK_BACK.0 {
+                    push_argus_key(ArgusKey::Backspace);
+                } else if vk == VK_UP.0 {
+                    push_argus_key(ArgusKey::Up);
+                } else if vk == VK_DOWN.0 {
+                    push_argus_key(ArgusKey::Down);
+                } else if vk == VK_RETURN.0 {
+                    push_argus_key(ArgusKey::Enter);
+                } else if vk == VK_ESCAPE.0 {
+                    push_argus_key(ArgusKey::Escape);
+                }
+                LRESULT(0)
+            }
+            _ => DefWindowProcW(hwnd, msg, wparam, lparam),
         }
-        _ => DefWindowProcW(hwnd, msg, wparam, lparam),
     }
-}}
+}

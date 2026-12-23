@@ -1,4 +1,3 @@
-use windows::core::{s, w, GUID};
 use windows::Win32::Foundation::FILETIME;
 use windows::Win32::System::LibraryLoader::{GetProcAddress, LoadLibraryW};
 use windows::Win32::System::Power::{GetSystemPowerStatus, SYSTEM_POWER_STATUS};
@@ -6,6 +5,7 @@ use windows::Win32::System::SystemInformation::{
     GetSystemInfo, GlobalMemoryStatusEx, MEMORYSTATUSEX, SYSTEM_INFO,
 };
 use windows::Win32::System::Threading::GetSystemTimes;
+use windows::core::{GUID, s, w};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum PowerMode {
@@ -137,7 +137,9 @@ pub struct TelemetryReader {
 impl TelemetryReader {
     pub fn new() -> Self {
         let mut sys_info = SYSTEM_INFO::default();
-        unsafe { GetSystemInfo(&mut sys_info); }
+        unsafe {
+            GetSystemInfo(&mut sys_info);
+        }
         let cpu_cores = sys_info.dwNumberOfProcessors.max(1);
 
         let mut pdh_query: PdhHQuery = std::ptr::null_mut();
@@ -149,11 +151,31 @@ impl TelemetryReader {
 
         unsafe {
             if PdhOpenQueryW(std::ptr::null(), 0, &mut pdh_query) == 0 && !pdh_query.is_null() {
-                add_pdh_counter(pdh_query, r"\PhysicalDisk(_Total)\Disk Read Bytes/sec", &mut c_disk_read);
-                add_pdh_counter(pdh_query, r"\PhysicalDisk(_Total)\Disk Write Bytes/sec", &mut c_disk_write);
-                add_pdh_counter(pdh_query, r"\Network Interface(*)\Bytes Received/sec", &mut c_net_recv);
-                add_pdh_counter(pdh_query, r"\Network Interface(*)\Bytes Sent/sec", &mut c_net_sent);
-                add_pdh_counter(pdh_query, r"\Thermal Zone Information(*)\Temperature", &mut c_thermal);
+                add_pdh_counter(
+                    pdh_query,
+                    r"\PhysicalDisk(_Total)\Disk Read Bytes/sec",
+                    &mut c_disk_read,
+                );
+                add_pdh_counter(
+                    pdh_query,
+                    r"\PhysicalDisk(_Total)\Disk Write Bytes/sec",
+                    &mut c_disk_write,
+                );
+                add_pdh_counter(
+                    pdh_query,
+                    r"\Network Interface(*)\Bytes Received/sec",
+                    &mut c_net_recv,
+                );
+                add_pdh_counter(
+                    pdh_query,
+                    r"\Network Interface(*)\Bytes Sent/sec",
+                    &mut c_net_sent,
+                );
+                add_pdh_counter(
+                    pdh_query,
+                    r"\Thermal Zone Information(*)\Temperature",
+                    &mut c_thermal,
+                );
                 // Prime rate-counter baseline
                 let _ = PdhCollectQueryData(pdh_query);
             }
@@ -303,97 +325,119 @@ impl Drop for TelemetryReader {
     }
 }
 
-unsafe fn add_pdh_counter(query: PdhHQuery, path: &str, out: &mut PdhHCounter) { unsafe {
-    let wide: Vec<u16> = path.encode_utf16().chain(std::iter::once(0)).collect();
-    if PdhAddEnglishCounterW(query, wide.as_ptr(), 0, out) != 0 {
-        *out = std::ptr::null_mut();
-    }
-}}
-
-unsafe fn read_pdh_scalar(counter: PdhHCounter) -> f64 { unsafe {
-    if counter.is_null() {
-        return 0.0;
-    }
-    let mut ctype = 0u32;
-    let mut val = PdhFmtCounterValue::default();
-    if PdhGetFormattedCounterValue(counter, PDH_FMT_DOUBLE, &mut ctype, &mut val) == 0
-        && (val.c_status == 0 || val.c_status == 1)
-    {
-        val.double_value.max(0.0)
-    } else {
-        0.0
-    }
-}}
-
-unsafe fn read_pdh_array_sum(counter: PdhHCounter) -> f64 { unsafe {
-    if counter.is_null() {
-        return 0.0;
-    }
-    let mut buf_size = 0u32;
-    let mut item_count = 0u32;
-    let status = PdhGetFormattedCounterArrayW(
-        counter,
-        PDH_FMT_DOUBLE,
-        &mut buf_size,
-        &mut item_count,
-        std::ptr::null_mut(),
-    );
-    if status != PDH_MORE_DATA || buf_size == 0 {
-        return 0.0;
-    }
-    let words = (buf_size as usize).div_ceil(8);
-    let mut storage = vec![0u64; words];
-    let ptr = storage.as_mut_ptr() as *mut PdhFmtCounterValueItemW;
-    if PdhGetFormattedCounterArrayW(counter, PDH_FMT_DOUBLE, &mut buf_size, &mut item_count, ptr) != 0 {
-        return 0.0;
-    }
-    let items = std::slice::from_raw_parts(ptr, item_count as usize);
-    let mut sum = 0.0;
-    for item in items {
-        if item.fmt_value.c_status == 0 || item.fmt_value.c_status == 1 {
-            let v = item.fmt_value.double_value;
-            if v.is_finite() && v > 0.0 {
-                sum += v;
-            }
+unsafe fn add_pdh_counter(query: PdhHQuery, path: &str, out: &mut PdhHCounter) {
+    unsafe {
+        let wide: Vec<u16> = path.encode_utf16().chain(std::iter::once(0)).collect();
+        if PdhAddEnglishCounterW(query, wide.as_ptr(), 0, out) != 0 {
+            *out = std::ptr::null_mut();
         }
     }
-    sum
-}}
+}
 
-unsafe fn read_pdh_array_max_kelvin(counter: PdhHCounter) -> Option<f64> { unsafe {
-    if counter.is_null() {
-        return None;
-    }
-    let mut buf_size = 0u32;
-    let mut item_count = 0u32;
-    let status = PdhGetFormattedCounterArrayW(
-        counter,
-        PDH_FMT_DOUBLE,
-        &mut buf_size,
-        &mut item_count,
-        std::ptr::null_mut(),
-    );
-    if status != PDH_MORE_DATA || buf_size == 0 {
-        return None;
-    }
-    let words = (buf_size as usize).div_ceil(8);
-    let mut storage = vec![0u64; words];
-    let ptr = storage.as_mut_ptr() as *mut PdhFmtCounterValueItemW;
-    if PdhGetFormattedCounterArrayW(counter, PDH_FMT_DOUBLE, &mut buf_size, &mut item_count, ptr) != 0 {
-        return None;
-    }
-    let items = std::slice::from_raw_parts(ptr, item_count as usize);
-    let mut best: Option<f64> = None;
-    for item in items {
-        if item.fmt_value.c_status == 0 || item.fmt_value.c_status == 1 {
-            let v = item.fmt_value.double_value;
-            if v.is_finite() && v > 274.0 && v < 400.0 {
-                best = Some(best.map_or(v, |prev| prev.max(v)));
-            }
+unsafe fn read_pdh_scalar(counter: PdhHCounter) -> f64 {
+    unsafe {
+        if counter.is_null() {
+            return 0.0;
+        }
+        let mut ctype = 0u32;
+        let mut val = PdhFmtCounterValue::default();
+        if PdhGetFormattedCounterValue(counter, PDH_FMT_DOUBLE, &mut ctype, &mut val) == 0
+            && (val.c_status == 0 || val.c_status == 1)
+        {
+            val.double_value.max(0.0)
+        } else {
+            0.0
         }
     }
-    best
-}}
+}
+
+unsafe fn read_pdh_array_sum(counter: PdhHCounter) -> f64 {
+    unsafe {
+        if counter.is_null() {
+            return 0.0;
+        }
+        let mut buf_size = 0u32;
+        let mut item_count = 0u32;
+        let status = PdhGetFormattedCounterArrayW(
+            counter,
+            PDH_FMT_DOUBLE,
+            &mut buf_size,
+            &mut item_count,
+            std::ptr::null_mut(),
+        );
+        if status != PDH_MORE_DATA || buf_size == 0 {
+            return 0.0;
+        }
+        let words = (buf_size as usize).div_ceil(8);
+        let mut storage = vec![0u64; words];
+        let ptr = storage.as_mut_ptr() as *mut PdhFmtCounterValueItemW;
+        if PdhGetFormattedCounterArrayW(
+            counter,
+            PDH_FMT_DOUBLE,
+            &mut buf_size,
+            &mut item_count,
+            ptr,
+        ) != 0
+        {
+            return 0.0;
+        }
+        let items = std::slice::from_raw_parts(ptr, item_count as usize);
+        let mut sum = 0.0;
+        for item in items {
+            if item.fmt_value.c_status == 0 || item.fmt_value.c_status == 1 {
+                let v = item.fmt_value.double_value;
+                if v.is_finite() && v > 0.0 {
+                    sum += v;
+                }
+            }
+        }
+        sum
+    }
+}
+
+unsafe fn read_pdh_array_max_kelvin(counter: PdhHCounter) -> Option<f64> {
+    unsafe {
+        if counter.is_null() {
+            return None;
+        }
+        let mut buf_size = 0u32;
+        let mut item_count = 0u32;
+        let status = PdhGetFormattedCounterArrayW(
+            counter,
+            PDH_FMT_DOUBLE,
+            &mut buf_size,
+            &mut item_count,
+            std::ptr::null_mut(),
+        );
+        if status != PDH_MORE_DATA || buf_size == 0 {
+            return None;
+        }
+        let words = (buf_size as usize).div_ceil(8);
+        let mut storage = vec![0u64; words];
+        let ptr = storage.as_mut_ptr() as *mut PdhFmtCounterValueItemW;
+        if PdhGetFormattedCounterArrayW(
+            counter,
+            PDH_FMT_DOUBLE,
+            &mut buf_size,
+            &mut item_count,
+            ptr,
+        ) != 0
+        {
+            return None;
+        }
+        let items = std::slice::from_raw_parts(ptr, item_count as usize);
+        let mut best: Option<f64> = None;
+        for item in items {
+            if item.fmt_value.c_status == 0 || item.fmt_value.c_status == 1 {
+                let v = item.fmt_value.double_value;
+                if v.is_finite() && v > 274.0 && v < 400.0 {
+                    best = Some(best.map_or(v, |prev| prev.max(v)));
+                }
+            }
+        }
+        best
+    }
+}
 
 fn read_effective_power_mode() -> Option<PowerMode> {
     unsafe {
@@ -422,8 +466,7 @@ fn apply_power_mode_overlay(mode: PowerMode) {
     unsafe {
         if let Ok(hmod) = LoadLibraryW(w!("powrprof.dll")) {
             if let Some(proc) = GetProcAddress(hmod, s!("PowerSetActiveOverlayScheme")) {
-                let func: unsafe extern "system" fn(*const GUID) -> u32 =
-                    std::mem::transmute(proc);
+                let func: unsafe extern "system" fn(*const GUID) -> u32 = std::mem::transmute(proc);
                 let _ = func(&guid);
             }
         }

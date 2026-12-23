@@ -42,6 +42,14 @@ want configuration changes to persist. The included configuration enables
 launch at sign-in by default; this can be changed in the app's settings or in
 `velonotch.toml`.
 
+The desktop Calendar widget and the notch's Calendar tab show Malaysian public
+holidays from the [Malaysia Holiday API](https://malaysia-holiday.dydxsoft.my/api/docs).
+Holiday data is fetched in the background and refreshed periodically; no API key
+is required. The Calendar tab's small calendar button opens a separate 3-by-4
+year view with holidays highlighted; hovering a marked date shows its holiday
+and applicable states. The yearly view's arrows switch between this year and
+next year.
+
 ## GitHub Actions
 
 The workflow in `.github/workflows/build-windows.yml` builds the Windows x64

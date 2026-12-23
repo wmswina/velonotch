@@ -7,8 +7,8 @@ run_at_startup = true
 [notch]
 resting_width_px = 224
 resting_height_px = 36
-expanded_width_px = 610
-expanded_height_px = 264
+expanded_width_px = 700
+expanded_height_px = 340
 expand_on_hover = false
 hidden_tabs = []
 backdrop_material = "obsidian_mica" # Windows 11 DWMSBT_MAINWINDOW / Acrylic fallback

@@ -1,27 +1,26 @@
 use crate::gpu::GpuContext;
 use std::sync::atomic::{AtomicBool, Ordering};
-use windows::core::w;
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, WPARAM};
-use windows::Win32::Graphics::Direct2D::Common::{D2D1_COLOR_F, D2D_RECT_F};
-use windows_numerics::Vector2 as D2D_POINT_2F;
+use windows::Win32::Graphics::Direct2D::Common::{D2D_RECT_F, D2D1_COLOR_F};
 use windows::Win32::Graphics::Direct2D::{
-    ID2D1DeviceContext, ID2D1SolidColorBrush, D2D1_DRAW_TEXT_OPTIONS_CLIP, D2D1_ELLIPSE,
-    D2D1_ROUNDED_RECT,
+    D2D1_DRAW_TEXT_OPTIONS_CLIP, D2D1_ELLIPSE, D2D1_ROUNDED_RECT, ID2D1DeviceContext,
+    ID2D1SolidColorBrush,
 };
 use windows::Win32::Graphics::DirectComposition::{IDCompositionTarget, IDCompositionVisual};
 use windows::Win32::Graphics::DirectWrite::{
-    IDWriteTextFormat, DWRITE_FONT_STRETCH_NORMAL, DWRITE_FONT_STYLE_NORMAL,
-    DWRITE_FONT_WEIGHT_SEMI_BOLD, DWRITE_MEASURING_MODE_NATURAL, DWRITE_PARAGRAPH_ALIGNMENT_CENTER,
-    DWRITE_TEXT_ALIGNMENT_CENTER, DWRITE_WORD_WRAPPING_NO_WRAP,
+    DWRITE_FONT_STRETCH_NORMAL, DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_WEIGHT_SEMI_BOLD,
+    DWRITE_MEASURING_MODE_NATURAL, DWRITE_PARAGRAPH_ALIGNMENT_CENTER, DWRITE_TEXT_ALIGNMENT_CENTER,
+    DWRITE_WORD_WRAPPING_NO_WRAP, IDWriteTextFormat,
 };
-use windows::Win32::Graphics::Dxgi::{IDXGISwapChain1, DXGI_PRESENT};
+use windows::Win32::Graphics::Dxgi::{DXGI_PRESENT, IDXGISwapChain1};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, DefWindowProcW, GetSystemMetrics, RegisterClassExW, SetWindowPos, HMENU,
-    HWND_BOTTOM, SM_CXSCREEN, SM_CYSCREEN, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE,
-    WM_LBUTTONDOWN, WNDCLASSEXW, WS_EX_NOREDIRECTIONBITMAP, WS_EX_TOOLWINDOW, WS_POPUP,
-    WS_VISIBLE,
+    CreateWindowExW, DefWindowProcW, GetSystemMetrics, HMENU, HWND_BOTTOM, RegisterClassExW,
+    SM_CXSCREEN, SM_CYSCREEN, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SetWindowPos, WM_LBUTTONDOWN,
+    WNDCLASSEXW, WS_EX_NOREDIRECTIONBITMAP, WS_EX_TOOLWINDOW, WS_POPUP, WS_VISIBLE,
 };
+use windows::core::w;
+use windows_numerics::Vector2 as D2D_POINT_2F;
 
 const BAR_W: i32 = 196;
 const BAR_H: i32 = 34;
@@ -103,43 +102,93 @@ impl ExitButtonWindow {
                 gpu.create_composition_surface(hwnd, BAR_W as u32, BAR_H as u32)?;
 
             let fill_idle = d2d_ctx.CreateSolidColorBrush(
-                &D2D1_COLOR_F { r: 0.055, g: 0.067, b: 0.094, a: 0.72 },
+                &D2D1_COLOR_F {
+                    r: 0.055,
+                    g: 0.067,
+                    b: 0.094,
+                    a: 0.72,
+                },
                 None,
             )?;
             let rim_idle = d2d_ctx.CreateSolidColorBrush(
-                &D2D1_COLOR_F { r: 1.0, g: 1.0, b: 1.0, a: 0.14 },
+                &D2D1_COLOR_F {
+                    r: 1.0,
+                    g: 1.0,
+                    b: 1.0,
+                    a: 0.14,
+                },
                 None,
             )?;
             let fill_accent_hover = d2d_ctx.CreateSolidColorBrush(
-                &D2D1_COLOR_F { r: 0.376, g: 0.804, b: 1.0, a: 0.24 },
+                &D2D1_COLOR_F {
+                    r: 0.376,
+                    g: 0.804,
+                    b: 1.0,
+                    a: 0.24,
+                },
                 None,
             )?;
             let rim_accent_hover = d2d_ctx.CreateSolidColorBrush(
-                &D2D1_COLOR_F { r: 0.376, g: 0.804, b: 1.0, a: 0.72 },
+                &D2D1_COLOR_F {
+                    r: 0.376,
+                    g: 0.804,
+                    b: 1.0,
+                    a: 0.72,
+                },
                 None,
             )?;
             let fill_exit_hover = d2d_ctx.CreateSolidColorBrush(
-                &D2D1_COLOR_F { r: 0.90, g: 0.22, b: 0.30, a: 0.32 },
+                &D2D1_COLOR_F {
+                    r: 0.90,
+                    g: 0.22,
+                    b: 0.30,
+                    a: 0.32,
+                },
                 None,
             )?;
             let rim_exit_hover = d2d_ctx.CreateSolidColorBrush(
-                &D2D1_COLOR_F { r: 0.98, g: 0.44, b: 0.50, a: 0.75 },
+                &D2D1_COLOR_F {
+                    r: 0.98,
+                    g: 0.44,
+                    b: 0.50,
+                    a: 0.75,
+                },
                 None,
             )?;
             let text_idle = d2d_ctx.CreateSolidColorBrush(
-                &D2D1_COLOR_F { r: 0.76, g: 0.81, b: 0.89, a: 0.92 },
+                &D2D1_COLOR_F {
+                    r: 0.76,
+                    g: 0.81,
+                    b: 0.89,
+                    a: 0.92,
+                },
                 None,
             )?;
             let text_accent_hover = d2d_ctx.CreateSolidColorBrush(
-                &D2D1_COLOR_F { r: 0.52, g: 0.88, b: 1.0, a: 1.0 },
+                &D2D1_COLOR_F {
+                    r: 0.52,
+                    g: 0.88,
+                    b: 1.0,
+                    a: 1.0,
+                },
                 None,
             )?;
             let text_exit_hover = d2d_ctx.CreateSolidColorBrush(
-                &D2D1_COLOR_F { r: 0.99, g: 0.92, b: 0.94, a: 1.0 },
+                &D2D1_COLOR_F {
+                    r: 0.99,
+                    g: 0.92,
+                    b: 0.94,
+                    a: 1.0,
+                },
                 None,
             )?;
             let icon_exit_hover = d2d_ctx.CreateSolidColorBrush(
-                &D2D1_COLOR_F { r: 0.98, g: 0.48, b: 0.54, a: 1.0 },
+                &D2D1_COLOR_F {
+                    r: 0.98,
+                    g: 0.48,
+                    b: 0.54,
+                    a: 1.0,
+                },
                 None,
             )?;
 
@@ -236,25 +285,43 @@ impl ExitButtonWindow {
             };
             self.d2d_ctx.FillRoundedRectangle(
                 &settings_pill,
-                if settings_hovered { &self.fill_accent_hover } else { &self.fill_idle },
+                if settings_hovered {
+                    &self.fill_accent_hover
+                } else {
+                    &self.fill_idle
+                },
             );
             self.d2d_ctx.DrawRoundedRectangle(
                 &settings_pill,
-                if settings_hovered { &self.rim_accent_hover } else { &self.rim_idle },
+                if settings_hovered {
+                    &self.rim_accent_hover
+                } else {
+                    &self.rim_idle
+                },
                 1.0,
                 None,
             );
 
             // Crisp vector gear icon (8 radial teeth + inner hub)
-            let s_brush = if settings_hovered { &self.text_accent_hover } else { &self.text_idle };
+            let s_brush = if settings_hovered {
+                &self.text_accent_hover
+            } else {
+                &self.text_idle
+            };
             let gcx = 21.0f32;
             let gcy = BAR_H as f32 * 0.5;
             for i in 0..8 {
                 let angle = (i as f32) * std::f32::consts::FRAC_PI_4;
                 let (sin_a, cos_a) = angle.sin_cos();
                 self.d2d_ctx.DrawLine(
-                    D2D_POINT_2F { X: gcx + cos_a * 4.2, Y: gcy + sin_a * 4.2 },
-                    D2D_POINT_2F { X: gcx + cos_a * 6.5, Y: gcy + sin_a * 6.5 },
+                    D2D_POINT_2F {
+                        X: gcx + cos_a * 4.2,
+                        Y: gcy + sin_a * 4.2,
+                    },
+                    D2D_POINT_2F {
+                        X: gcx + cos_a * 6.5,
+                        Y: gcy + sin_a * 6.5,
+                    },
                     s_brush,
                     1.6,
                     None,
@@ -303,18 +370,34 @@ impl ExitButtonWindow {
             };
             self.d2d_ctx.FillRoundedRectangle(
                 &exit_pill,
-                if exit_hovered { &self.fill_exit_hover } else { &self.fill_idle },
+                if exit_hovered {
+                    &self.fill_exit_hover
+                } else {
+                    &self.fill_idle
+                },
             );
             self.d2d_ctx.DrawRoundedRectangle(
                 &exit_pill,
-                if exit_hovered { &self.rim_exit_hover } else { &self.rim_idle },
+                if exit_hovered {
+                    &self.rim_exit_hover
+                } else {
+                    &self.rim_idle
+                },
                 1.0,
                 None,
             );
 
             // Crisp vector power-off glyph
-            let e_text = if exit_hovered { &self.text_exit_hover } else { &self.text_idle };
-            let e_icon = if exit_hovered { &self.icon_exit_hover } else { &self.text_idle };
+            let e_text = if exit_hovered {
+                &self.text_exit_hover
+            } else {
+                &self.text_idle
+            };
+            let e_icon = if exit_hovered {
+                &self.icon_exit_hover
+            } else {
+                &self.text_idle
+            };
             let ecx = EXIT_LEFT + 19.0;
             let ecy = BAR_H as f32 * 0.5 + 0.5;
             let ring = D2D1_ELLIPSE {
@@ -324,8 +407,14 @@ impl ExitButtonWindow {
             };
             self.d2d_ctx.DrawEllipse(&ring, e_icon, 1.5, None);
             self.d2d_ctx.DrawLine(
-                D2D_POINT_2F { X: ecx, Y: ecy - 7.5 },
-                D2D_POINT_2F { X: ecx, Y: ecy - 1.0 },
+                D2D_POINT_2F {
+                    X: ecx,
+                    Y: ecy - 7.5,
+                },
+                D2D_POINT_2F {
+                    X: ecx,
+                    Y: ecy - 1.0,
+                },
                 e_icon,
                 1.7,
                 None,
@@ -360,15 +449,17 @@ unsafe extern "system" fn exit_btn_wnd_proc(
     msg: u32,
     wparam: WPARAM,
     lparam: LPARAM,
-) -> LRESULT { unsafe {
-    if msg == WM_LBUTTONDOWN {
-        let x = (lparam.0 & 0xFFFF) as i16 as i32;
-        if x <= SETTINGS_RIGHT as i32 + 1 {
-            SETTINGS_CLICKED.store(true, Ordering::SeqCst);
-        } else if x >= EXIT_LEFT as i32 - 1 {
-            EXIT_CLICKED.store(true, Ordering::SeqCst);
+) -> LRESULT {
+    unsafe {
+        if msg == WM_LBUTTONDOWN {
+            let x = (lparam.0 & 0xFFFF) as i16 as i32;
+            if x <= SETTINGS_RIGHT as i32 + 1 {
+                SETTINGS_CLICKED.store(true, Ordering::SeqCst);
+            } else if x >= EXIT_LEFT as i32 - 1 {
+                EXIT_CLICKED.store(true, Ordering::SeqCst);
+            }
+            return LRESULT(0);
         }
-        return LRESULT(0);
+        DefWindowProcW(hwnd, msg, wparam, lparam)
     }
-    DefWindowProcW(hwnd, msg, wparam, lparam)
-}}
+}
