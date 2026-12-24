@@ -23,6 +23,8 @@ mod taskbar;
 mod telemetry;
 mod toast;
 mod tray;
+mod wallpaper;
+mod wallpaper_3d;
 mod widget_windows;
 mod widgets;
 
@@ -48,6 +50,7 @@ use systray_host::{SysTrayHost, TrayAppItem};
 use taskbar::{TaskbarManager, TaskbarMode};
 use toast::{ToastKind, ToastWindow};
 use tray::TrayIcon;
+use wallpaper::LiveWallpaperWindow;
 use widget_windows::DesktopWidgetsManager;
 use widgets::{CountdownTimer, DailyScheduler, SystemAudio};
 
@@ -132,6 +135,7 @@ struct AppRuntime {
     exit_button: ExitButtonWindow,
     toast: ToastWindow,
     lyrics_window: LyricsWindow,
+    wallpaper: LiveWallpaperWindow,
     desktop_widgets: DesktopWidgetsManager,
     launcher_window: LauncherWindow,
     settings_window: SettingsWindow,
@@ -222,16 +226,23 @@ fn main() -> windows::core::Result<()> {
     let settings_window = SettingsWindow::new(&gpu)?;
     let argus_window = ArgusWindow::new(&gpu)?;
 
+    let surface_expanded_h = config.notch.expanded_height_px.max(300);
     let renderer = DCompRenderer::new(
         &gpu,
         hwnd,
         config.notch.expanded_width_px,
-        config.notch.expanded_height_px,
+        surface_expanded_h,
     )?;
     let dock_window = DockWindow::new(&gpu, &config.dock)?;
     let exit_button = ExitButtonWindow::new(&gpu)?;
     let toast = ToastWindow::new(&gpu)?;
     let lyrics_window = LyricsWindow::new(&gpu, &config.lyrics, config.widgets.positions.lyrics)?;
+    let wallpaper = LiveWallpaperWindow::new(&gpu, &config.wallpaper)?;
+    tray::set_wallpaper_state(
+        wallpaper.is_enabled(),
+        wallpaper.pause_on_fullscreen(),
+        wallpaper.mode_id(),
+    );
     let desktop_widgets = DesktopWidgetsManager::new(&gpu, &config.widgets, &config.weather)?;
     let initial_tb_mode = TaskbarMode::from_str(config.dock.resolved_taskbar_mode());
     let taskbar = TaskbarManager::new(initial_tb_mode);
@@ -271,6 +282,7 @@ fn main() -> windows::core::Result<()> {
         exit_button,
         toast,
         lyrics_window,
+        wallpaper,
         desktop_widgets,
         launcher_window,
         settings_window,
@@ -356,7 +368,11 @@ fn main() -> windows::core::Result<()> {
 
 impl AppRuntime {
     fn sync_poll_timer(&mut self) {
-        let desired = 100;
+        let desired = if self.wallpaper.is_active_unoccluded() {
+            40
+        } else {
+            100
+        };
         if desired != self.poll_timer_ms {
             self.poll_timer_ms = desired;
             unsafe {
@@ -371,6 +387,7 @@ impl AppRuntime {
             .is_settled(self.config.physics.settle_epsilon_px)
             || self.dock_window.is_animating()
             || self.renderer.is_marquee_active()
+            || self.wallpaper.is_active_unoccluded()
             || NOTCH_VOL_DRAGGING.load(Ordering::SeqCst)
     }
 
@@ -509,6 +526,37 @@ impl AppRuntime {
             let (w, v, c, f, n, top) = self.desktop_widgets.visibility_flags();
             tray::set_widget_states(w, v, c, f, n, top);
         }
+        let mut wp_changed = false;
+        if tray::take_toggle_wallpaper() {
+            self.wallpaper.toggle_enabled();
+            wp_changed = true;
+        }
+        if tray::take_toggle_wallpaper_pause_fs() {
+            self.wallpaper.toggle_pause_on_fullscreen();
+            wp_changed = true;
+        }
+        let wp_mode_req = tray::take_wallpaper_mode_request();
+        if wp_mode_req > 0 {
+            self.wallpaper.set_mode_by_id(wp_mode_req);
+            VeloConfig::save_wallpaper_mode(self.wallpaper.mode_config_name());
+            wp_changed = true;
+        }
+        if tray::take_pick_wallpaper_video() {
+            if let Some(path) = wallpaper::pick_video_file_dialog(self.hwnd) {
+                self.wallpaper.set_video_file(&path);
+                wp_changed = true;
+            }
+        }
+        if tray::take_open_wallpaper_studio() {
+            launch_wallpaper_studio();
+        }
+        if wp_changed {
+            tray::set_wallpaper_state(
+                self.wallpaper.is_enabled(),
+                self.wallpaper.pause_on_fullscreen(),
+                self.wallpaper.mode_id(),
+            );
+        }
         self.handle_settings_actions();
         self.dock_window.handle_pending_click();
     }
@@ -639,6 +687,44 @@ impl AppRuntime {
                 }
                 SettingsAction::SetLyricsOpacity(opacity) => {
                     self.lyrics_window.set_panel_opacity(opacity);
+                }
+                SettingsAction::ToggleWallpaper => {
+                    self.wallpaper.toggle_enabled();
+                    tray::set_wallpaper_state(
+                        self.wallpaper.is_enabled(),
+                        self.wallpaper.pause_on_fullscreen(),
+                        self.wallpaper.mode_id(),
+                    );
+                }
+                SettingsAction::ToggleWallpaperPauseFs => {
+                    self.wallpaper.toggle_pause_on_fullscreen();
+                    tray::set_wallpaper_state(
+                        self.wallpaper.is_enabled(),
+                        self.wallpaper.pause_on_fullscreen(),
+                        self.wallpaper.mode_id(),
+                    );
+                }
+                SettingsAction::SetWallpaperMode(id) => {
+                    self.wallpaper.set_mode_by_id(id);
+                    VeloConfig::save_wallpaper_mode(self.wallpaper.mode_config_name());
+                    tray::set_wallpaper_state(
+                        self.wallpaper.is_enabled(),
+                        self.wallpaper.pause_on_fullscreen(),
+                        self.wallpaper.mode_id(),
+                    );
+                }
+                SettingsAction::PickWallpaperVideo => {
+                    if let Some(path) = wallpaper::pick_video_file_dialog(self.hwnd) {
+                        self.wallpaper.set_video_file(&path);
+                        tray::set_wallpaper_state(
+                            self.wallpaper.is_enabled(),
+                            self.wallpaper.pause_on_fullscreen(),
+                            self.wallpaper.mode_id(),
+                        );
+                    }
+                }
+                SettingsAction::OpenWallpaperStudio => {
+                    launch_wallpaper_studio();
                 }
                 SettingsAction::OpenConfigFile => unsafe {
                     let _ = tray::handle_command(tray::IDM_OPEN_CONFIG);
@@ -926,19 +1012,54 @@ impl AppRuntime {
         }
     }
 
+    fn desired_expanded_height(&self) -> f32 {
+        let cap = self.config.notch.expanded_height_px.max(300) as f32;
+        let h = if self.power_menu_open {
+            268.0
+        } else if self.tray_panel_open {
+            if self.tray_items_cache.is_empty() {
+                210.0
+            } else {
+                let vis_rows = ((self.tray_items_cache.len() + 1) / 2).clamp(1, 4) as f32;
+                58.0 + 28.0 + vis_rows * 34.0 + (vis_rows - 1.0) * 6.0 + 18.0
+            }
+        } else {
+            match self.active_tab {
+                NotchTab::Media => 246.0,
+                NotchTab::Control => 248.0,
+                NotchTab::Focus | NotchTab::Timer => 240.0,
+                NotchTab::Shelf => 246.0,
+                NotchTab::Daily => {
+                    if self.daily_search_open {
+                        284.0
+                    } else {
+                        268.0
+                    }
+                }
+                NotchTab::Calendar => {
+                    let (year, month, _) = holiday::today_local();
+                    let rows = renderer::calendar_month_week_rows(year, month) as f32;
+                    58.0 + 38.0 + rows * 29.0 + 18.0
+                }
+            }
+        };
+        h.min(cap)
+    }
+
     fn poll_pointer_intent(&mut self) -> (POINT, Option<(f32, f32)>) {
         let mut pt = POINT::default();
         let mut cursor_local = None;
         if unsafe { GetCursorPos(&mut pt).is_ok() } {
             let screen_w = unsafe { GetSystemMetrics(SM_CXSCREEN) };
             let center_x = screen_w / 2;
+            let target_exp_h = self.desired_expanded_height();
             let hit_w = if self.expanded {
                 self.config.notch.expanded_width_px / 2 + 8
             } else {
                 self.config.notch.resting_width_px / 2 + 6
             };
             let hit_h = if self.expanded {
-                self.config.notch.expanded_height_px + 8
+                target_exp_h.ceil() as i32 + 12
             } else {
                 self.config.notch.resting_height_px + 6
             };
@@ -956,10 +1077,7 @@ impl AppRuntime {
                     self.set_tray_panel_open(false);
                 }
                 let (tw, th) = if want_expanded {
-                    (
-                        self.config.notch.expanded_width_px as f32,
-                        self.config.notch.expanded_height_px as f32,
-                    )
+                    (self.config.notch.expanded_width_px as f32, target_exp_h)
                 } else {
                     (
                         self.config.notch.resting_width_px as f32,
@@ -967,6 +1085,10 @@ impl AppRuntime {
                     )
                 };
                 self.notch_spring.set_target(tw, th);
+            } else if want_expanded && (self.notch_spring.height.target - target_exp_h).abs() > 0.5
+            {
+                self.notch_spring
+                    .set_target(self.config.notch.expanded_width_px as f32, target_exp_h);
             }
 
             if want_expanded {
@@ -1092,6 +1214,7 @@ impl AppRuntime {
         self.toast.tick_and_render()?;
         self.lyrics_window
             .render(&media_snap, self.media.sync_offset_ms(), cursor)?;
+        self.wallpaper.tick_and_render()?;
         self.launcher_window.poll_and_render()?;
         self.argus_window.tick_and_render(cursor)?;
         if self.settings_window.is_visible() {
@@ -1115,6 +1238,9 @@ impl AppRuntime {
                 lyrics_on_top: self.lyrics_window.is_always_on_top(),
                 lyrics_locked: self.lyrics_window.is_click_through_locked(),
                 lyrics_opacity: self.lyrics_window.panel_opacity(),
+                wp_enabled: self.wallpaper.is_enabled(),
+                wp_pause_fs: self.wallpaper.pause_on_fullscreen(),
+                wp_mode_id: self.wallpaper.mode_id(),
             };
             self.settings_window.render_if_visible(&snap, cursor)?;
         }
@@ -1138,7 +1264,7 @@ fn create_notch_window(config: &VeloConfig) -> windows::core::Result<(HWND, i32)
 
         let screen_w = GetSystemMetrics(SM_CXSCREEN);
         let max_w = config.notch.expanded_width_px + 32;
-        let max_h = config.notch.expanded_height_px + 32;
+        let max_h = config.notch.expanded_height_px.max(300) + 32;
         let x = (screen_w - max_w) / 2;
 
         let hwnd = CreateWindowExW(
@@ -1362,4 +1488,29 @@ fn open_windows_uri(uri: &str) {
         .arg(uri)
         .creation_flags(0x0800_0000)
         .spawn();
+}
+
+fn launch_wallpaper_studio() {
+    let base = std::env::current_exe()
+        .ok()
+        .and_then(|p| p.parent().map(|d| d.to_path_buf()))
+        .unwrap_or_else(|| std::path::PathBuf::from("."));
+    let studio_dir = base.join("wallpaper-studio");
+    let packed_candidates = [
+        studio_dir.join("release").join("win-unpacked").join("Three.js Living Wallpaper Studio.exe"),
+        base.join("Three.js Living Wallpaper Studio.exe"),
+    ];
+    for exe in packed_candidates {
+        if exe.exists() {
+            let _ = Command::new(exe).spawn();
+            return;
+        }
+    }
+    if studio_dir.join("package.json").exists() {
+        let _ = Command::new("cmd.exe")
+            .args(["/c", "start", "", "npm", "run", "dev:electron"])
+            .current_dir(&studio_dir)
+            .creation_flags(0x0800_0000)
+            .spawn();
+    }
 }

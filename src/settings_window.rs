@@ -31,7 +31,7 @@ use windows::core::w;
 use windows_numerics::Vector2 as D2D_POINT_2F;
 
 const SETTINGS_W: i32 = 560;
-const SETTINGS_H: i32 = 476;
+const SETTINGS_H: i32 = 666;
 const SLIDER_LEFT: f32 = 268.0;
 const SLIDER_RIGHT: f32 = 486.0;
 const SLIDER_TOP: f32 = 368.0;
@@ -79,6 +79,9 @@ pub struct SettingsSnapshot {
     pub lyrics_on_top: bool,
     pub lyrics_locked: bool,
     pub lyrics_opacity: f32,
+    pub wp_enabled: bool,
+    pub wp_pause_fs: bool,
+    pub wp_mode_id: i32,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -102,6 +105,11 @@ pub enum SettingsAction {
     LyricsOffset(i32),
     PreviewLyricsOpacity(f32),
     SetLyricsOpacity(f32),
+    ToggleWallpaper,
+    ToggleWallpaperPauseFs,
+    SetWallpaperMode(i32),
+    PickWallpaperVideo,
+    OpenWallpaperStudio,
     OpenConfigFile,
     OpenNotesFile,
     ExitApp,
@@ -1004,8 +1012,169 @@ impl SettingsWindow {
                 },
             );
 
-            // Footer row (y: 420..450)
-            let fy = 420.0;
+            // Section 4: Live Wallpaper (y: 416..596)
+            let s4_top = 416.0;
+            let w2_wp = (inner_w - 24.0) / 2.0;
+            let w4_wp = (inner_w - 32.0) / 4.0;
+            let w5_wp = (inner_w - 36.0) / 5.0;
+            self.draw_section_box(inner_l, s4_top, inner_r, s4_top + 180.0, "LIVE WALLPAPER (RUST D3D11)");
+            let y4a = s4_top + 26.0;
+            self.draw_pill(
+                D2D_RECT_F {
+                    left: inner_l + 10.0,
+                    top: y4a,
+                    right: inner_l + 10.0 + w2_wp,
+                    bottom: y4a + 24.0,
+                },
+                if snap.wp_enabled {
+                    "Live Wallpaper: ON"
+                } else {
+                    "Live Wallpaper: OFF"
+                },
+                if snap.wp_enabled {
+                    PillTone::Active
+                } else {
+                    PillTone::Normal
+                },
+                SettingsAction::ToggleWallpaper,
+                cursor_x,
+                cursor_y,
+            );
+            self.draw_pill(
+                D2D_RECT_F {
+                    left: inner_l + 14.0 + w2_wp,
+                    top: y4a,
+                    right: inner_r - 10.0,
+                    bottom: y4a + 24.0,
+                },
+                if snap.wp_pause_fs {
+                    "Pause on Fullscreen: ON"
+                } else {
+                    "Pause on Fullscreen: OFF"
+                },
+                if snap.wp_pause_fs {
+                    PillTone::Active
+                } else {
+                    PillTone::Normal
+                },
+                SettingsAction::ToggleWallpaperPauseFs,
+                cursor_x,
+                cursor_y,
+            );
+            let y4b = y4a + 30.0;
+            let wp_row1 = [
+                ("Weather Sync", 7),
+                ("Aurora", 1),
+                ("Obsidian", 2),
+                ("Alpine", 3),
+            ];
+            for (i, (lbl, mode_id)) in wp_row1.into_iter().enumerate() {
+                let x = inner_l + 10.0 + (i as f32) * (w4_wp + 4.0);
+                self.draw_pill(
+                    D2D_RECT_F {
+                        left: x,
+                        top: y4b,
+                        right: x + w4_wp,
+                        bottom: y4b + 24.0,
+                    },
+                    lbl,
+                    if snap.wp_mode_id == mode_id {
+                        PillTone::Active
+                    } else {
+                        PillTone::Normal
+                    },
+                    SettingsAction::SetWallpaperMode(mode_id),
+                    cursor_x,
+                    cursor_y,
+                );
+            }
+            let y4c = y4b + 30.0;
+            let wp_row2 = [
+                ("Midnight Rain", 4, SettingsAction::SetWallpaperMode(4)),
+                ("Liquid Silk", 5, SettingsAction::SetWallpaperMode(5)),
+                ("Pick Video...", 6, SettingsAction::PickWallpaperVideo),
+                ("3D Studio...", -1, SettingsAction::OpenWallpaperStudio),
+            ];
+            for (i, (lbl, mode_id, act)) in wp_row2.into_iter().enumerate() {
+                let x = inner_l + 10.0 + (i as f32) * (w4_wp + 4.0);
+                self.draw_pill(
+                    D2D_RECT_F {
+                        left: x,
+                        top: y4c,
+                        right: x + w4_wp,
+                        bottom: y4c + 24.0,
+                    },
+                    lbl,
+                    if mode_id > 0 && snap.wp_mode_id == mode_id {
+                        PillTone::Active
+                    } else {
+                        PillTone::Normal
+                    },
+                    act,
+                    cursor_x,
+                    cursor_y,
+                );
+            }
+
+            let y4d = y4c + 30.0;
+            let wp_3d_row1 = [
+                ("Cyberpunk", 10),
+                ("Island", 11),
+                ("Chrome", 12),
+                ("Space", 13),
+                ("Japan", 14),
+            ];
+            for (i, (lbl, mode_id)) in wp_3d_row1.into_iter().enumerate() {
+                let x = inner_l + 10.0 + (i as f32) * (w5_wp + 4.0);
+                self.draw_pill(
+                    D2D_RECT_F {
+                        left: x,
+                        top: y4d,
+                        right: x + w5_wp,
+                        bottom: y4d + 24.0,
+                    },
+                    lbl,
+                    if snap.wp_mode_id == mode_id {
+                        PillTone::Active
+                    } else {
+                        PillTone::Normal
+                    },
+                    SettingsAction::SetWallpaperMode(mode_id),
+                    cursor_x,
+                    cursor_y,
+                );
+            }
+            let y4e = y4d + 30.0;
+            let wp_3d_row2 = [
+                ("Digital", 15),
+                ("Ocean", 16),
+                ("Mountains", 17),
+                ("Orbital", 18),
+                ("Cosmic", 19),
+            ];
+            for (i, (lbl, mode_id)) in wp_3d_row2.into_iter().enumerate() {
+                let x = inner_l + 10.0 + (i as f32) * (w5_wp + 4.0);
+                self.draw_pill(
+                    D2D_RECT_F {
+                        left: x,
+                        top: y4e,
+                        right: x + w5_wp,
+                        bottom: y4e + 24.0,
+                    },
+                    lbl,
+                    if snap.wp_mode_id == mode_id {
+                        PillTone::Active
+                    } else {
+                        PillTone::Normal
+                    },
+                    SettingsAction::SetWallpaperMode(mode_id),
+                    cursor_x,
+                    cursor_y,
+                );
+            }
+
+            // Footer row (y: 610..640)
+            let fy = 610.0;
             self.draw_pill(
                 D2D_RECT_F {
                     left: inner_l,

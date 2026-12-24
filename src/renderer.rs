@@ -108,6 +108,12 @@ fn day_of_week(mut year: i32, month: i32, day: i32) -> i32 {
     (year + year / 4 - year / 100 + year / 400 + OFFSETS[(month - 1) as usize] + day).rem_euclid(7)
 }
 
+pub fn calendar_month_week_rows(year: i32, month: u32) -> usize {
+    let first_weekday = day_of_week(year, month as i32, 1) as u32;
+    let days = days_in_month(year, month);
+    (((first_weekday + days) + 6) / 7).clamp(4, 6) as usize
+}
+
 fn hovered_calendar_date(
     cursor: Option<(f32, f32)>,
     grid_left: f32,
@@ -2083,7 +2089,7 @@ impl DCompRenderer {
 
             let rows = scheduler.prayer_rows();
             let row_gap = if state.daily_search_open { 2.0 } else { 4.0 };
-            let card_h = ((bottom - grid_top - row_gap * 4.0) / 5.0).clamp(18.0, 30.0);
+            let card_h = ((bottom - grid_top - row_gap * 4.0) / 5.0).clamp(18.0, 32.0);
 
             for (i, row) in rows.iter().take(5).enumerate() {
                 let y = grid_top + (i as f32) * (card_h + row_gap);
@@ -2338,6 +2344,9 @@ impl DCompRenderer {
             } else if hovered_holidays.is_empty() {
                 for (idx, item) in upcoming.iter().enumerate() {
                     let y = top + 28.0 + idx as f32 * 34.0;
+                    if y + 32.0 > bottom {
+                        break;
+                    }
                     let (_, h_month, h_day) = parse_date(&item.date).unwrap_or((year, month, 1));
                     let short_month = month_names
                         .get(h_month.saturating_sub(1) as usize)
@@ -2414,6 +2423,9 @@ impl DCompRenderer {
                 );
                 for (idx, item) in hovered_holidays.iter().enumerate() {
                     let y = top + 52.0 + idx as f32 * 38.0;
+                    if y + 35.0 > bottom - 4.0 {
+                        break;
+                    }
                     self.draw_text(
                         &item.name,
                         &self.fmt_small,

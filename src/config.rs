@@ -79,6 +79,12 @@ intercept_win_key = false
 fallback_hotkey = "Alt+Space"
 index_start_menu = true
 
+[wallpaper]
+enabled = true
+mode = "live_rain"
+pause_on_fullscreen = true
+video_path = "" # Point to any local .mp4 / .wmv / .mov loop or pick one from the System Tray menu
+
 [weather]
 # Malaysia Official Realtime Weather Open API (MET Malaysia via https://api.data.gov.my)
 city = "Cyberjaya"
@@ -107,6 +113,8 @@ pub struct VeloConfig {
     pub lyrics: LyricsConfig,
     #[serde(default)]
     pub launcher: LauncherConfig,
+    #[serde(default)]
+    pub wallpaper: WallpaperConfig,
     #[serde(default)]
     pub widgets: WidgetsConfig,
     #[serde(default)]
@@ -315,6 +323,33 @@ impl Default for LyricsConfig {
             sync_offset_ms: 0,
             width_px: 640,
             panel_opacity: 0.30,
+        }
+    }
+}
+
+#[derive(Debug, Deserialize)]
+pub struct WallpaperConfig {
+    #[serde(default = "default_true")]
+    pub enabled: bool,
+    #[serde(default = "default_wallpaper_mode")]
+    pub mode: String,
+    #[serde(default = "default_true")]
+    pub pause_on_fullscreen: bool,
+    #[serde(default)]
+    pub video_path: String,
+}
+
+fn default_wallpaper_mode() -> String {
+    "live_rain".to_string()
+}
+
+impl Default for WallpaperConfig {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            mode: default_wallpaper_mode(),
+            pause_on_fullscreen: true,
+            video_path: String::new(),
         }
     }
 }
@@ -790,6 +825,11 @@ impl VeloConfig {
         );
     }
 
+    /// Persists the selected live wallpaper mode (e.g. "weather_sync", "live_aurora") under [wallpaper].
+    pub fn save_wallpaper_mode(mode: &str) {
+        Self::save_section_kv("wallpaper", &[("mode", format!("\"{}\"", mode))]);
+    }
+
     /// Persists [daily] adhan_alerts = true/false inside velonotch.toml.
     pub fn save_daily_alerts(enabled: bool) {
         Self::save_section_kv(
@@ -941,6 +981,7 @@ impl Default for VeloConfig {
             },
             lyrics: LyricsConfig::default(),
             launcher: LauncherConfig::default(),
+            wallpaper: WallpaperConfig::default(),
             widgets: WidgetsConfig::default(),
             weather: WeatherConfig::default(),
             daily: DailyConfig::default(),

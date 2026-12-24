@@ -1,7 +1,8 @@
 use std::ffi::c_void;
 use std::path::Path;
 use std::sync::atomic::{AtomicIsize, AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock, mpsc};
+use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use windows::Win32::Foundation::{CloseHandle, HINSTANCE, HWND, LPARAM, LRESULT, POINT, WPARAM};
@@ -12,17 +13,19 @@ use windows::Win32::Graphics::Gdi::{
 use windows::Win32::System::DataExchange::COPYDATASTRUCT;
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::System::Threading::{
-    OpenProcess, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION, QueryFullProcessImageNameW,
+    GetCurrentProcessId, OpenProcess, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION,
+    QueryFullProcessImageNameW,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     AllowSetForegroundWindow, CreateWindowExW, DI_NORMAL, DefWindowProcW, DestroyWindow,
-    DrawIconEx, GetWindowThreadProcessId, HICON, HMENU, HWND_BROADCAST, HWND_TOPMOST, IsWindow,
-    PostMessageW, RegisterClassExW, RegisterWindowMessageW, SMTO_ABORTIFHUNG, SWP_NOACTIVATE,
-    SWP_NOMOVE, SWP_NOSIZE, SendMessageTimeoutW, SendNotifyMessageW, SetForegroundWindow,
-    SetWindowPos, WM_CONTEXTMENU, WM_COPYDATA, WM_LBUTTONDBLCLK, WM_LBUTTONDOWN, WM_LBUTTONUP,
+    DispatchMessageW, DrawIconEx, EnumWindows, GetMessageW, GetWindowThreadProcessId, HICON,
+    HMENU, HWND_TOPMOST, IsWindow, MSG, PostMessageW, PostQuitMessage, RegisterClassExW,
+    RegisterWindowMessageW, SMTO_ABORTIFHUNG, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE,
+    SendMessageTimeoutW, SetForegroundWindow, SetWindowPos, TranslateMessage, WM_CLOSE,
+    WM_CONTEXTMENU, WM_COPYDATA, WM_DESTROY, WM_LBUTTONDBLCLK, WM_LBUTTONDOWN, WM_LBUTTONUP,
     WM_RBUTTONDOWN, WM_RBUTTONUP, WNDCLASSEXW, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_POPUP,
 };
-use windows::core::{PWSTR, w};
+use windows::core::{BOOL, PWSTR, w};
 
 const SHELLTRAY_SIGNATURE: u32 = 0x3475_3423;
 const NIM_ADD: u32 = 0;
@@ -59,12 +62,48 @@ unsafe extern "system" {
         flags: u32,
     ) -> u32;
     fn DestroyIcon(hicon: *mut c_void) -> i32;
+    fn CopyIcon(hicon: *mut c_void) -> *mut c_void;
+}
+
+struct TrayCopyPacket {
+    bytes: Vec<u8>,
+    copied_hicon_raw: isize,
 }
 
 static REAL_EXPLORER_TRAY: AtomicIsize = AtomicIsize::new(0);
 static SELF_MAIN_HWND: AtomicIsize = AtomicIsize::new(0);
 static TRAY_ITEMS: OnceLock<Mutex<Vec<TrayAppItem>>> = OnceLock::new();
 static ICON_GEN_SEQ: AtomicU64 = AtomicU64::new(1);
+static TRAY_WORKER_TX: OnceLock<mpsc::Sender<TrayCopyPacket>> = OnceLock::new();
+static MONOTONIC_EPOCH: OnceLock<Instant> = OnceLock::new();
+static SYNTHETIC_REFRESH_UNTIL_MS: AtomicU64 = AtomicU64::new(0);
+
+fn monotonic_ms() -> u64 {
+    MONOTONIC_EPOCH
+        .get_or_init(Instant::now)
+        .elapsed()
+        .as_millis() as u64
+}
+
+fn tray_worker_tx() -> &'static mpsc::Sender<TrayCopyPacket> {
+    TRAY_WORKER_TX.get_or_init(|| {
+        let (tx, rx) = mpsc::channel::<TrayCopyPacket>();
+        let _ = std::thread::Builder::new()
+            .name("velonotch-systray-worker".to_string())
+            .spawn(move || {
+                while let Ok(pkt) = rx.recv() {
+                    let copied = HICON(pkt.copied_hicon_raw as *mut c_void);
+                    unsafe {
+                        process_shell_tray_copydata(&pkt.bytes, copied);
+                        if !copied.0.is_null() {
+                            let _ = DestroyIcon(copied.0);
+                        }
+                    }
+                }
+            });
+        tx
+    })
+}
 
 fn tray_store() -> &'static Mutex<Vec<TrayAppItem>> {
     TRAY_ITEMS.get_or_init(|| Mutex::new(Vec::new()))
@@ -109,7 +148,8 @@ impl TrayAppItem {
 /// updates from background Windows applications while forwarding every message intact to
 /// Explorer's real `Shell_TrayWnd` (zero DLL injection).
 pub struct SysTrayHost {
-    proxy_hwnd: HWND,
+    proxy_hwnd_raw: isize,
+    proxy_thread: Option<JoinHandle<()>>,
     last_prune: Instant,
 }
 
@@ -121,60 +161,83 @@ impl SysTrayHost {
             .unwrap_or(0);
         REAL_EXPLORER_TRAY.store(explorer_tray, Ordering::SeqCst);
 
-        let proxy_hwnd = unsafe {
-            let hinst: HINSTANCE = GetModuleHandleW(None).map(|h| h.into()).unwrap_or_default();
-            let class_name = w!("Shell_TrayWnd");
-            let wc = WNDCLASSEXW {
-                cbSize: std::mem::size_of::<WNDCLASSEXW>() as u32,
-                lpfnWndProc: Some(systray_proxy_wnd_proc),
-                hInstance: hinst,
-                lpszClassName: class_name,
-                ..Default::default()
-            };
-            RegisterClassExW(&wc);
+        // Warm up the background COPYDATA worker before any notifications arrive.
+        let _ = tray_worker_tx();
 
-            let hwnd = CreateWindowExW(
-                WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
-                class_name,
-                w!(""),
-                WS_POPUP,
-                -32000,
-                -32000,
-                0,
-                0,
-                Some(HWND::default()),
-                Some(HMENU::default()),
-                Some(hinst),
-                None,
-            )
-            .unwrap_or_default();
+        let (ready_tx, ready_rx) = mpsc::sync_channel::<isize>(1);
+        let proxy_thread = std::thread::Builder::new()
+            .name("velonotch-systray-proxy".to_string())
+            .spawn(move || unsafe {
+                let hinst: HINSTANCE = GetModuleHandleW(None).map(|h| h.into()).unwrap_or_default();
+                let class_name = w!("Shell_TrayWnd");
+                let wc = WNDCLASSEXW {
+                    cbSize: std::mem::size_of::<WNDCLASSEXW>() as u32,
+                    lpfnWndProc: Some(systray_proxy_wnd_proc),
+                    hInstance: hinst,
+                    lpszClassName: class_name,
+                    ..Default::default()
+                };
+                RegisterClassExW(&wc);
 
-            if !hwnd.0.is_null() {
-                // Place proxy at top Z-order so FindWindowW("Shell_TrayWnd", NULL) hits it first,
-                // while keeping it 0x0 off-screen and invisible.
-                let _ = SetWindowPos(
-                    hwnd,
-                    Some(HWND_TOPMOST),
+                let hwnd = CreateWindowExW(
+                    WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
+                    class_name,
+                    w!(""),
+                    WS_POPUP,
+                    -32000,
+                    -32000,
                     0,
                     0,
-                    0,
-                    0,
-                    SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE,
-                );
-                let _ = ChangeWindowMessageFilterEx(
-                    hwnd,
-                    WM_COPYDATA,
-                    MSGFLT_ALLOW,
-                    std::ptr::null_mut(),
-                );
-            }
-            hwnd
-        };
+                    Some(HWND::default()),
+                    Some(HMENU::default()),
+                    Some(hinst),
+                    None,
+                )
+                .unwrap_or_default();
 
-        broadcast_taskbar_created();
+                if !hwnd.0.is_null() {
+                    // Place proxy at top Z-order so FindWindowW("Shell_TrayWnd", NULL) hits it first,
+                    // while keeping it 0x0 off-screen and invisible.
+                    let _ = SetWindowPos(
+                        hwnd,
+                        Some(HWND_TOPMOST),
+                        0,
+                        0,
+                        0,
+                        0,
+                        SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE,
+                    );
+                    let _ = ChangeWindowMessageFilterEx(
+                        hwnd,
+                        WM_COPYDATA,
+                        MSGFLT_ALLOW,
+                        std::ptr::null_mut(),
+                    );
+                }
+
+                let _ = ready_tx.send(hwnd.0 as isize);
+                if hwnd.0.is_null() {
+                    return;
+                }
+
+                let mut msg = MSG::default();
+                while GetMessageW(&mut msg, None, 0, 0).0 > 0 {
+                    let _ = TranslateMessage(&msg);
+                    DispatchMessageW(&msg);
+                }
+            })
+            .ok();
+
+        let proxy_hwnd_raw = ready_rx.recv().unwrap_or(0);
+        if proxy_hwnd_raw != 0 {
+            let _ = std::thread::Builder::new()
+                .name("velonotch-taskbar-notify".to_string())
+                .spawn(broadcast_taskbar_created);
+        }
 
         Self {
-            proxy_hwnd,
+            proxy_hwnd_raw,
+            proxy_thread,
             last_prune: Instant::now(),
         }
     }
@@ -182,13 +245,15 @@ impl SysTrayHost {
     pub fn refresh(&mut self) {
         if REAL_EXPLORER_TRAY.load(Ordering::SeqCst) == 0 {
             if let Some(real) = crate::taskbar::find_real_explorer_tray_hwnd() {
-                if real != self.proxy_hwnd {
+                if real.0 as isize != self.proxy_hwnd_raw {
                     REAL_EXPLORER_TRAY.store(real.0 as isize, Ordering::SeqCst);
                 }
             }
         }
         prune_dead_windows();
-        broadcast_taskbar_created();
+        let _ = std::thread::Builder::new()
+            .name("velonotch-taskbar-notify".to_string())
+            .spawn(broadcast_taskbar_created);
     }
 
     pub fn snapshot(&mut self) -> Vec<TrayAppItem> {
@@ -196,9 +261,11 @@ impl SysTrayHost {
             self.last_prune = Instant::now();
             if REAL_EXPLORER_TRAY.load(Ordering::SeqCst) == 0 {
                 if let Some(real) = crate::taskbar::find_real_explorer_tray_hwnd() {
-                    if real != self.proxy_hwnd {
+                    if real.0 as isize != self.proxy_hwnd_raw {
                         REAL_EXPLORER_TRAY.store(real.0 as isize, Ordering::SeqCst);
-                        broadcast_taskbar_created();
+                        let _ = std::thread::Builder::new()
+                            .name("velonotch-taskbar-notify".to_string())
+                            .spawn(broadcast_taskbar_created);
                     }
                 }
             }
@@ -270,11 +337,19 @@ impl SysTrayHost {
 
 impl Drop for SysTrayHost {
     fn drop(&mut self) {
-        if !self.proxy_hwnd.0.is_null() {
+        if self.proxy_hwnd_raw != 0 {
             unsafe {
-                let _ = DestroyWindow(self.proxy_hwnd);
+                let _ = PostMessageW(
+                    Some(HWND(self.proxy_hwnd_raw as *mut c_void)),
+                    WM_CLOSE,
+                    WPARAM(0),
+                    LPARAM(0),
+                );
             }
-            self.proxy_hwnd = HWND::default();
+            self.proxy_hwnd_raw = 0;
+        }
+        if let Some(handle) = self.proxy_thread.take() {
+            let _ = handle.join();
         }
     }
 }
@@ -292,11 +367,61 @@ unsafe fn send_tray_msg(item: &TrayAppItem, msg: u32, pt: POINT) {
     }
 }
 
+fn should_skip_taskbar_created_exe(exe_path: &str) -> bool {
+    let name = Path::new(exe_path)
+        .file_name()
+        .and_then(|s| s.to_str())
+        .unwrap_or("")
+        .to_ascii_lowercase();
+    matches!(
+        name.as_str(),
+        "explorer.exe"
+            | "sihost.exe"
+            | "shellexperiencehost.exe"
+            | "shellhost.exe"
+            | "startmenuexperiencehost.exe"
+            | "searchhost.exe"
+            | "screenclippinghost.exe"
+            | "snippingtool.exe"
+            | "textinputhost.exe"
+            | "ctfmon.exe"
+            | "dwm.exe"
+            | "applicationframehost.exe"
+            | "runtimebroker.exe"
+            | "lockapp.exe"
+            | "lightshot.exe"
+    )
+}
+
+unsafe extern "system" fn enum_taskbar_created_proc(hwnd: HWND, lparam: LPARAM) -> BOOL {
+    unsafe {
+        let msg = lparam.0 as u32;
+        if msg == 0 || hwnd.0.is_null() {
+            return BOOL(1);
+        }
+        let mut pid: u32 = 0;
+        let _ = GetWindowThreadProcessId(hwnd, Some(&mut pid));
+        if pid == 0 || pid == GetCurrentProcessId() {
+            return BOOL(1);
+        }
+        let Some(exe_path) = query_exe_path_for_hwnd(hwnd) else {
+            // Skip protected SYSTEM/PPL processes we cannot inspect.
+            return BOOL(1);
+        };
+        if should_skip_taskbar_created_exe(&exe_path) {
+            return BOOL(1);
+        }
+        let _ = PostMessageW(Some(hwnd), msg, WPARAM(0), LPARAM(0));
+        BOOL(1)
+    }
+}
+
 fn broadcast_taskbar_created() {
     unsafe {
         let msg = RegisterWindowMessageW(w!("TaskbarCreated"));
         if msg != 0 {
-            let _ = SendNotifyMessageW(HWND_BROADCAST, msg, WPARAM(0), LPARAM(0));
+            SYNTHETIC_REFRESH_UNTIL_MS.store(monotonic_ms() + 3000, Ordering::SeqCst);
+            let _ = EnumWindows(Some(enum_taskbar_created_proc), LPARAM(msg as isize));
         }
     }
 }
@@ -314,12 +439,42 @@ unsafe extern "system" fn systray_proxy_wnd_proc(
     lparam: LPARAM,
 ) -> LRESULT {
     unsafe {
+        if msg == WM_CLOSE {
+            let _ = DestroyWindow(hwnd);
+            return LRESULT(0);
+        }
+        if msg == WM_DESTROY {
+            PostQuitMessage(0);
+            return LRESULT(0);
+        }
+
         if msg == WM_COPYDATA && lparam.0 != 0 {
             let cds = &*(lparam.0 as *const COPYDATASTRUCT);
+            let mut is_valid_shelltray = false;
+            let mut dw_message = u32::MAX;
             if cds.dwData == 1 && !cds.lpData.is_null() && cds.cbData >= 32 {
                 let bytes =
-                    std::slice::from_raw_parts(cds.lpData as *const u8, cds.cbData as usize);
-                process_shell_tray_copydata(bytes);
+                    std::slice::from_raw_parts(cds.lpData as *const u8, cds.cbData as usize)
+                        .to_vec();
+                if bytes.len() >= 36 && read_u32_le(&bytes, 0) == SHELLTRAY_SIGNATURE {
+                    is_valid_shelltray = true;
+                    dw_message = read_u32_le(&bytes, 4);
+                    let mut copied_hicon_raw = 0isize;
+                    if dw_message == NIM_ADD || dw_message == NIM_MODIFY {
+                        let raw_hicon = read_u32_le(&bytes[8..], 20);
+                        if raw_hicon != 0 {
+                            let src_hicon = (raw_hicon as i32) as isize as *mut c_void;
+                            let dup = CopyIcon(src_hicon);
+                            if !dup.is_null() {
+                                copied_hicon_raw = dup as isize;
+                            }
+                        }
+                    }
+                    let _ = tray_worker_tx().send(TrayCopyPacket {
+                        bytes,
+                        copied_hicon_raw,
+                    });
+                }
             }
 
             let mut real = REAL_EXPLORER_TRAY.load(Ordering::SeqCst);
@@ -339,9 +494,16 @@ unsafe extern "system" fn systray_proxy_wnd_proc(
                     wparam,
                     lparam,
                     SMTO_ABORTIFHUNG,
-                    100,
+                    50,
                     Some(&mut res),
                 );
+                if is_valid_shelltray
+                    && dw_message == NIM_ADD
+                    && res == 0
+                    && monotonic_ms() <= SYNTHETIC_REFRESH_UNTIL_MS.load(Ordering::SeqCst)
+                {
+                    return LRESULT(1);
+                }
                 return LRESULT(res as isize);
             }
             return LRESULT(1);
@@ -351,7 +513,7 @@ unsafe extern "system" fn systray_proxy_wnd_proc(
     }
 }
 
-unsafe fn process_shell_tray_copydata(buf: &[u8]) {
+unsafe fn process_shell_tray_copydata(buf: &[u8], copied_hicon: HICON) {
     unsafe {
         if buf.len() < 36 || read_u32_le(buf, 0) != SHELLTRAY_SIGNATURE {
             return;
@@ -376,8 +538,12 @@ unsafe fn process_shell_tray_copydata(buf: &[u8]) {
         let u_id = read_u32_le(nid, 8);
         let u_flags = read_u32_le(nid, 12);
         let callback_msg = read_u32_le(nid, 16);
-        let raw_hicon = read_u32_le(nid, 20);
-        let hicon = HICON((raw_hicon as i32) as isize as *mut c_void);
+        let hicon = if !copied_hicon.0.is_null() {
+            copied_hicon
+        } else {
+            let raw_hicon = read_u32_le(nid, 20);
+            HICON((raw_hicon as i32) as isize as *mut c_void)
+        };
 
         let key = (target_hwnd.0 as isize, u_id);
 

@@ -60,6 +60,17 @@ pub const IDM_WIDGET_NOTES: usize = 1014;
 pub const IDM_WIDGETS_ON_TOP: usize = 1015;
 pub const IDM_OPEN_NOTES_FILE: usize = 1016;
 pub const IDM_NOTES_ON_TOP: usize = 1017;
+pub const IDM_WP_TOGGLE: usize = 1020;
+pub const IDM_WP_PAUSE_FS: usize = 1021;
+pub const IDM_WP_WEATHER_SYNC: usize = 1028;
+pub const IDM_WP_AURORA: usize = 1022;
+pub const IDM_WP_OBSIDIAN: usize = 1023;
+pub const IDM_WP_ALPINE: usize = 1024;
+pub const IDM_WP_RAIN: usize = 1025;
+pub const IDM_WP_SILK: usize = 1026;
+pub const IDM_WP_PICK_VIDEO: usize = 1027;
+pub const IDM_WP_OPEN_STUDIO: usize = 1029;
+pub const IDM_WP_3D_BASE: usize = 1040;
 
 static TASKBAR_MODE_ID: AtomicI32 = AtomicI32::new(2);
 static TASKBAR_MODE_REQ: AtomicI32 = AtomicI32::new(-1);
@@ -93,6 +104,15 @@ static TOGGLE_WIDGET_FOOTPRINT_REQ: AtomicBool = AtomicBool::new(false);
 static TOGGLE_WIDGET_NOTES_REQ: AtomicBool = AtomicBool::new(false);
 static TOGGLE_WIDGETS_ON_TOP_REQ: AtomicBool = AtomicBool::new(false);
 static TOGGLE_NOTES_ON_TOP_REQ: AtomicBool = AtomicBool::new(false);
+
+static WP_ENABLED: AtomicBool = AtomicBool::new(true);
+static WP_PAUSE_FS: AtomicBool = AtomicBool::new(true);
+static WP_MODE_ID: AtomicI32 = AtomicI32::new(4);
+static TOGGLE_WP_REQ: AtomicBool = AtomicBool::new(false);
+static TOGGLE_WP_PAUSE_FS_REQ: AtomicBool = AtomicBool::new(false);
+static WP_MODE_REQ: AtomicI32 = AtomicI32::new(0);
+static WP_PICK_VIDEO_REQ: AtomicBool = AtomicBool::new(false);
+static OPEN_WP_STUDIO_REQ: AtomicBool = AtomicBool::new(false);
 
 pub fn set_taskbar_mode_checked(mode: TaskbarMode) {
     TASKBAR_MODE_ID.store(mode.id(), Ordering::SeqCst);
@@ -284,6 +304,32 @@ pub fn take_toggle_scratchpad_on_top() -> bool {
     TOGGLE_NOTES_ON_TOP_REQ.swap(false, Ordering::SeqCst)
 }
 
+pub fn set_wallpaper_state(enabled: bool, pause_fs: bool, mode_id: i32) {
+    WP_ENABLED.store(enabled, Ordering::SeqCst);
+    WP_PAUSE_FS.store(pause_fs, Ordering::SeqCst);
+    WP_MODE_ID.store(mode_id, Ordering::SeqCst);
+}
+
+pub fn take_toggle_wallpaper() -> bool {
+    TOGGLE_WP_REQ.swap(false, Ordering::SeqCst)
+}
+
+pub fn take_toggle_wallpaper_pause_fs() -> bool {
+    TOGGLE_WP_PAUSE_FS_REQ.swap(false, Ordering::SeqCst)
+}
+
+pub fn take_wallpaper_mode_request() -> i32 {
+    WP_MODE_REQ.swap(0, Ordering::SeqCst)
+}
+
+pub fn take_pick_wallpaper_video() -> bool {
+    WP_PICK_VIDEO_REQ.swap(false, Ordering::SeqCst)
+}
+
+pub fn take_open_wallpaper_studio() -> bool {
+    OPEN_WP_STUDIO_REQ.swap(false, Ordering::SeqCst)
+}
+
 /// Native Windows 11 System Tray icon with automatic cleanup on Drop.
 pub struct TrayIcon {
     hwnd: HWND,
@@ -416,6 +462,50 @@ pub unsafe fn show_context_menu(hwnd: HWND) {
                 widgets_sub.0 as usize,
                 w!("Desktop Widgets"),
             );
+        }
+
+        if let Ok(wp_sub) = CreatePopupMenu() {
+            let cur_mode = WP_MODE_ID.load(Ordering::SeqCst);
+            let mode_flag = |id: i32| {
+                if cur_mode == id {
+                    MF_STRING | MF_CHECKED
+                } else {
+                    MF_STRING | MF_UNCHECKED
+                }
+            };
+            let _ = AppendMenuW(wp_sub, check_flag(&WP_ENABLED), IDM_WP_TOGGLE, w!("Enable Live Wallpaper"));
+            let _ = AppendMenuW(wp_sub, check_flag(&WP_PAUSE_FS), IDM_WP_PAUSE_FS, w!("Pause on Fullscreen Apps"));
+            let _ = AppendMenuW(wp_sub, MF_SEPARATOR, 0, PCWSTR::null());
+            let _ = AppendMenuW(wp_sub, mode_flag(7), IDM_WP_WEATHER_SYNC, w!("Weather Sync (Live Auto)"));
+            let _ = AppendMenuW(wp_sub, mode_flag(1), IDM_WP_AURORA, w!("Live Aurora"));
+            let _ = AppendMenuW(wp_sub, mode_flag(2), IDM_WP_OBSIDIAN, w!("Obsidian Bloom"));
+            let _ = AppendMenuW(wp_sub, mode_flag(3), IDM_WP_ALPINE, w!("Alpine Night"));
+            let _ = AppendMenuW(wp_sub, mode_flag(4), IDM_WP_RAIN, w!("Midnight Rain"));
+            let _ = AppendMenuW(wp_sub, mode_flag(5), IDM_WP_SILK, w!("Liquid Silk"));
+            let _ = AppendMenuW(wp_sub, MF_SEPARATOR, 0, PCWSTR::null());
+            if let Ok(sub_3d) = CreatePopupMenu() {
+                let scenes_3d = [
+                    (10, "01 · Cyberpunk City"),
+                    (11, "02 · Floating Island"),
+                    (12, "03 · Liquid Chrome"),
+                    (13, "04 · Deep Space"),
+                    (14, "05 · Japanese Dream"),
+                    (15, "06 · Digital Dimension"),
+                    (16, "07 · Deep Ocean"),
+                    (17, "08 · Minimalist Mountains"),
+                    (18, "09 · Orbital Machine"),
+                    (19, "10 · Cosmic Tree"),
+                ];
+                for (i, (mode_id, label)) in scenes_3d.into_iter().enumerate() {
+                    let h = HSTRING::from(label);
+                    let _ = AppendMenuW(sub_3d, mode_flag(mode_id), IDM_WP_3D_BASE + i, PCWSTR(h.as_ptr()));
+                }
+                let _ = AppendMenuW(wp_sub, MF_POPUP, sub_3d.0 as usize, w!("3D Shaders (Rust GPU)"));
+            }
+            let _ = AppendMenuW(wp_sub, MF_SEPARATOR, 0, PCWSTR::null());
+            let _ = AppendMenuW(wp_sub, mode_flag(6), IDM_WP_PICK_VIDEO, w!("Choose Video File (.mp4 / .wmv)..."));
+            let _ = AppendMenuW(wp_sub, MF_STRING, IDM_WP_OPEN_STUDIO, w!("Open 3D Wallpaper Studio..."));
+            let _ = AppendMenuW(menu, MF_POPUP, wp_sub.0 as usize, w!("Live Wallpaper"));
         }
 
         let _ = AppendMenuW(menu, MF_SEPARATOR, 0, PCWSTR::null());
@@ -560,6 +650,50 @@ pub unsafe fn handle_command(cmd_id: usize) -> bool {
             }
             IDM_OPEN_NOTES_FILE => {
                 crate::widget_windows::open_notes_file();
+                true
+            }
+            IDM_WP_TOGGLE => {
+                TOGGLE_WP_REQ.store(true, Ordering::SeqCst);
+                true
+            }
+            IDM_WP_PAUSE_FS => {
+                TOGGLE_WP_PAUSE_FS_REQ.store(true, Ordering::SeqCst);
+                true
+            }
+            IDM_WP_WEATHER_SYNC => {
+                WP_MODE_REQ.store(7, Ordering::SeqCst);
+                true
+            }
+            IDM_WP_AURORA => {
+                WP_MODE_REQ.store(1, Ordering::SeqCst);
+                true
+            }
+            IDM_WP_OBSIDIAN => {
+                WP_MODE_REQ.store(2, Ordering::SeqCst);
+                true
+            }
+            IDM_WP_ALPINE => {
+                WP_MODE_REQ.store(3, Ordering::SeqCst);
+                true
+            }
+            IDM_WP_RAIN => {
+                WP_MODE_REQ.store(4, Ordering::SeqCst);
+                true
+            }
+            IDM_WP_SILK => {
+                WP_MODE_REQ.store(5, Ordering::SeqCst);
+                true
+            }
+            IDM_WP_PICK_VIDEO => {
+                WP_PICK_VIDEO_REQ.store(true, Ordering::SeqCst);
+                true
+            }
+            IDM_WP_OPEN_STUDIO => {
+                OPEN_WP_STUDIO_REQ.store(true, Ordering::SeqCst);
+                true
+            }
+            id if (IDM_WP_3D_BASE..IDM_WP_3D_BASE + 10).contains(&id) => {
+                WP_MODE_REQ.store(10 + (id - IDM_WP_3D_BASE) as i32, Ordering::SeqCst);
                 true
             }
             IDM_TOGGLE_LYRICS => {

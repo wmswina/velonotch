@@ -1,0 +1,26 @@
+appId: com.velonotch.livingwallpaperstudio
+productName: Three.js Living Wallpaper Studio
+directories:
+  output: release
+files:
+  - dist/**/*
+  - dist-electron/**/*
+  - electron/native/**/*
+  - package.json
+extraResources:
+  - from: electron/native
+    to: native
+win:
+  target:
+    - target: nsis
+      arch:
+        - x64
+    - target: portable
+      arch:
+        - x64
+  artifactName: "${productName}-${version}-${arch}.${ext}"
+nsis:
+  oneClick: false
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: true
+  createStartMenuShortcut: true

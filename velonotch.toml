@@ -75,6 +75,12 @@ intercept_win_key = false
 fallback_hotkey = "Alt+Space"
 index_start_menu = true
 
+[wallpaper]
+enabled = true
+mode = "live_rain"
+pause_on_fullscreen = true
+video_path = "" # Point to any local .mp4 / .wmv / .mov loop or pick one from the System Tray menu
+
 [weather]
 # Malaysia Official Realtime Weather Open API (MET Malaysia via https://api.data.gov.my/weather/forecast)
 city = "Cyberjaya"

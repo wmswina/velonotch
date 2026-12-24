@@ -1,15 +1,34 @@
-# Rust build output
+# Rust build output and local vendor folder
 /target/
+/vendor/
 
-# Local release bundles and binaries
-/dist/
+# Local release bundles, binaries, and debug symbols
+dist/
+dist-electron/
+release/
 /velonotch.exe
 /velonotch.zip
 *.pdb
+*.msi
 
-# Editor and operating-system files
+# Node.js / Vite / Electron Studio dependencies and caches
+node_modules/
+.vite/
+coverage/
+*.tsbuildinfo
+npm-debug.log*
+
+# Personal runtime data and env files
+velonotch_notes.txt
+.env
+.env.local
+
+# Editor, OS, and temporary files
 .idea/
+.vscode/
 .DS_Store
 Thumbs.db
 desktop.ini
 *.log
+*.tmp
+*.bak

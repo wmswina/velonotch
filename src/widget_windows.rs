@@ -5448,6 +5448,7 @@ fn apply_met_record(
         guard.loaded = true;
         guard.status_hint.clear();
     }
+    crate::wallpaper::set_live_weather_condition(&cond);
 }
 
 fn search_met_record(query: &str, location_id: &str) -> Option<MetForecastRecord> {
