@@ -238,6 +238,7 @@ pub struct DCompRenderer {
     fmt_hero: IDWriteTextFormat,
     fmt_body: IDWriteTextFormat,
     fmt_small: IDWriteTextFormat,
+    fmt_small_center: IDWriteTextFormat,
     fmt_center: IDWriteTextFormat,
     fmt_center_bold: IDWriteTextFormat,
     fmt_right: IDWriteTextFormat,
@@ -475,6 +476,11 @@ impl DCompRenderer {
                 11.0,
                 DWRITE_TEXT_ALIGNMENT_LEADING,
             )?;
+            let fmt_small_center = make_fmt(
+                DWRITE_FONT_WEIGHT_SEMI_BOLD,
+                10.5,
+                DWRITE_TEXT_ALIGNMENT_CENTER,
+            )?;
             let fmt_center = make_fmt(
                 DWRITE_FONT_WEIGHT_SEMI_BOLD,
                 11.5,
@@ -520,6 +526,7 @@ impl DCompRenderer {
                 fmt_hero,
                 fmt_body,
                 fmt_small,
+                fmt_small_center,
                 fmt_center,
                 fmt_center_bold,
                 fmt_right,
@@ -2233,7 +2240,7 @@ impl DCompRenderer {
                 let x = grid_left + col as f32 * col_width;
                 self.draw_text(
                     label,
-                    &self.fmt_small,
+                    &self.fmt_small_center,
                     &self.text_muted,
                     D2D_RECT_F {
                         left: x,
